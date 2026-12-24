@@ -21,7 +21,7 @@ public:
         return TryGet(key) != nullptr;
     }
 
-    Value Get(const Key& key) const {
+    const Value& Get(const Key& key) const {
         const Value* value = TryGet(key);
         if (!value) {
             throw std::out_of_range("Ключ не найден");

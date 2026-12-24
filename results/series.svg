@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="490" viewBox="0 0 1060 490">
+<title>Гистограмма по возрасту. Медианы пяти повторов</title>
+<rect width="1060" height="490" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#1b293b" font-size="15">
+<text x="38" y="44" font-size="25" font-weight="bold">Сравнение словарей</text>
+<text x="38" y="74">101 группа по одному году  ·  Медиана пяти запусков  ·  Время в микросекундах</text>
+<rect x="755" y="40" width="16" height="16" fill="#2463a1"/><text x="779" y="54">АВЛ-дерево</text>
+<rect x="890" y="40" width="16" height="16" fill="#bf502c"/><text x="914" y="54">Хеш-таблица</text>
+<text x="38" y="128" font-size="19" font-weight="bold">Построение гистограммы</text>
+<path d="M 103 402 h 410" stroke="#ccd4dd"/><text x="96" y="407" text-anchor="end">0</text>
+<path d="M 103 342 h 410" stroke="#ccd4dd"/><text x="96" y="347" text-anchor="end">810</text>
+<path d="M 103 282 h 410" stroke="#ccd4dd"/><text x="96" y="287" text-anchor="end">1621</text>
+<path d="M 103 222 h 410" stroke="#ccd4dd"/><text x="96" y="227" text-anchor="end">2431</text>
+<path d="M 103 162 h 410" stroke="#ccd4dd"/><text x="96" y="167" text-anchor="end">3242</text>
+<rect x="119" y="399.014" width="23" height="2.986" fill="#2463a1"><title>40.334 мкс</title></rect>
+<rect x="146" y="400.908" width="23" height="1.092" fill="#bf502c"><title>14.750 мкс</title></rect>
+<text x="144" y="426" text-anchor="middle">1000</text>
+<rect x="201" y="377.967" width="23" height="24.033" fill="#2463a1"><title>324.625 мкс</title></rect>
+<rect x="228" y="396.179" width="23" height="5.821" fill="#bf502c"><title>78.625 мкс</title></rect>
+<text x="226" y="426" text-anchor="middle">10000</text>
+<rect x="283" y="342.518" width="23" height="59.482" fill="#2463a1"><title>803.458 мкс</title></rect>
+<rect x="310" y="388.264" width="23" height="13.736" fill="#bf502c"><title>185.542 мкс</title></rect>
+<text x="308" y="426" text-anchor="middle">25000</text>
+<rect x="365" y="281.519" width="23" height="120.481" fill="#2463a1"><title>1627.417 мкс</title></rect>
+<rect x="392" y="374.759" width="23" height="27.241" fill="#bf502c"><title>367.958 мкс</title></rect>
+<text x="390" y="426" text-anchor="middle">50000</text>
+<rect x="447" y="162.000" width="23" height="240.000" fill="#2463a1"><title>3241.833 мкс</title></rect>
+<rect x="474" y="346.976" width="23" height="55.024" fill="#bf502c"><title>743.250 мкс</title></rect>
+<text x="472" y="426" text-anchor="middle">100000</text>
+<text x="308" y="463" text-anchor="middle">Число участников</text>
+<text x="551" y="128" font-size="19" font-weight="bold">100 000 запросов к словарю</text>
+<path d="M 616 402 h 410" stroke="#ccd4dd"/><text x="609" y="407" text-anchor="end">0</text>
+<path d="M 616 342 h 410" stroke="#ccd4dd"/><text x="609" y="347" text-anchor="end">709</text>
+<path d="M 616 282 h 410" stroke="#ccd4dd"/><text x="609" y="287" text-anchor="end">1417</text>
+<path d="M 616 222 h 410" stroke="#ccd4dd"/><text x="609" y="227" text-anchor="end">2126</text>
+<path d="M 616 162 h 410" stroke="#ccd4dd"/><text x="609" y="167" text-anchor="end">2835</text>
+<rect x="632" y="165.771" width="23" height="236.229" fill="#2463a1"><title>2790.125 мкс</title></rect>
+<rect x="659" y="379.853" width="23" height="22.147" fill="#bf502c"><title>261.584 мкс</title></rect>
+<text x="657" y="426" text-anchor="middle">1000</text>
+<rect x="714" y="166.135" width="23" height="235.865" fill="#2463a1"><title>2785.833 мкс</title></rect>
+<rect x="741" y="379.835" width="23" height="22.165" fill="#bf502c"><title>261.791 мкс</title></rect>
+<text x="739" y="426" text-anchor="middle">10000</text>
+<rect x="796" y="166.777" width="23" height="235.223" fill="#2463a1"><title>2778.250 мкс</title></rect>
+<rect x="823" y="379.810" width="23" height="22.190" fill="#bf502c"><title>262.083 мкс</title></rect>
+<text x="821" y="426" text-anchor="middle">25000</text>
+<rect x="878" y="163.083" width="23" height="238.917" fill="#2463a1"><title>2821.875 мкс</title></rect>
+<rect x="905" y="379.832" width="23" height="22.168" fill="#bf502c"><title>261.834 мкс</title></rect>
+<text x="903" y="426" text-anchor="middle">50000</text>
+<rect x="960" y="162.000" width="23" height="240.000" fill="#2463a1"><title>2834.667 мкс</title></rect>
+<rect x="987" y="379.426" width="23" height="22.574" fill="#bf502c"><title>266.625 мкс</title></rect>
+<text x="985" y="426" text-anchor="middle">100000</text>
+<text x="821" y="463" text-anchor="middle">Число участников</text>
+</g></svg>

@@ -20,12 +20,16 @@ add_library(lab1_tree INTERFACE)
 target_include_directories(lab1_tree INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/lab1/include")
 target_compile_features(lab1_tree INTERFACE cxx_std_20)
 
-add_library(lab_core src/histogram.cpp src/benchmark.cpp)
+add_library(lab_core src/histogram.cpp src/benchmark.cpp src/chart.cpp)
 target_include_directories(lab_core PUBLIC include)
 target_link_libraries(lab_core PUBLIC lab1_tree)
 
 add_executable(lab2 src/main.cpp)
 target_link_libraries(lab2 PRIVATE lab_core)
+
+# Второе имя цели для запуска той же консоли в CLion по командной памятке.
+add_executable(sem3_laba_2 EXCLUDE_FROM_ALL src/main.cpp)
+target_link_libraries(sem3_laba_2 PRIVATE lab_core)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -49,7 +53,7 @@ if(BUILD_TESTING)
     gtest_discover_tests(lab_tests DISCOVERY_MODE PRE_TEST)
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-report")
-    add_test(NAME Benchmark.CurrentListAndCsv
+    add_test(NAME Benchmark.Export
         COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:lab2>
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_test.cmake"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-report")

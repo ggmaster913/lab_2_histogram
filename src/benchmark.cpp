@@ -1,177 +1,212 @@
 #include "benchmark.h"
-#include "avl_dictionary.h"
-#include "hash_dictionary.h"
+#include "chart.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <numeric>
 #include <random>
 #include <stdexcept>
-#include <vector>
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using Milliseconds = std::chrono::duration<double, std::milli>;
-using Microseconds = std::chrono::duration<double, std::micro>;
-
 constexpr int seed = 42;
-constexpr int repeats = 7;
-constexpr int queryRounds = 10;
+constexpr int queryCount = 100000;
 
-struct Result {
-    std::string method;
-    std::array<double, repeats> buildMs{};
-    std::array<double, repeats> queryUs{};
+double Elapsed(Clock::time_point start) {
+    return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+}
+
+double Median(std::vector<double> times) {
+    std::sort(times.begin(), times.end());
+    return times.at(times.size() / 2);  // Все три эксперимента используют нечётное число повторов.
+}
+
+struct Measurements {
+    std::vector<double> build;
+    std::vector<double> lookup;
+
+    void Add(Timing t) {
+        build.push_back(t.buildUs);
+        lookup.push_back(t.lookupUs);
+    }
+
+    Timing Summary() const {
+        return {Median(build), Median(lookup)};
+    }
 };
 
-// Сортируем копию семи измерений и берём четвёртое.
-double Median(std::array<double, repeats> times) {
-    std::sort(times.begin(), times.end());
-    return times[repeats / 2];
-}
+struct Experiment {
+    const People& people;
+    const Settings& settings;
+    std::vector<Interval> keys;
+    std::vector<Stats> expected;
+    std::vector<Interval> queries;
+    std::vector<int> answers;
 
-// Запросы и массив ответов готовы до старта таймера, сверка идёт после него.
-template<class Search>
-double TimeQueries(const std::vector<Interval>& groups, const std::vector<int>& expected, Search search) {
-    std::vector<int> answers(groups.size() * queryRounds);
-    auto start = Clock::now();
-    for (std::size_t i = 0; i < answers.size(); ++i) {
-        answers[i] = search(groups[i % groups.size()]);
-    }
-    double elapsed = Microseconds(Clock::now() - start).count();
-    for (std::size_t i = 0; i < answers.size(); ++i) {
-        if (answers[i] != expected[i % groups.size()]) {
-            throw std::logic_error("Ошибка в ответе на запрос");
+    Experiment(const People& input, const Settings& config, int count)
+        : people(input), settings(config), keys(MakeGroups(config)), expected(ScanAll(input, config)) {
+        std::mt19937 random(seed);
+        std::uniform_int_distribution<int> choose(0, static_cast<int>(keys.size()) - 1);
+        for (int i = 0; i < count; ++i) {
+            int index = choose(random);
+            queries.push_back(keys[index]);
+            answers.push_back(expected[index].count);
         }
     }
-    return elapsed / answers.size();
-}
 
-void MeasureDictionary(const Sequence<int>& ages, const Settings& settings,
-                       const std::vector<Interval>& groups, const std::vector<int>& expected,
-                       IDictionary<Interval, int>& counts, Result& result, int run) {
-    auto start = Clock::now();
-    int skipped = BuildHistogram(ages, settings, counts);
-    result.buildMs[run] = Milliseconds(Clock::now() - start).count();
-
-    int included = std::accumulate(expected.begin(), expected.end(), 0);
-    if (skipped != ages.get_length() - included || counts.GetCount() != static_cast<int>(groups.size())) {
-        throw std::logic_error("Ошибка в количестве групп или участников");
-    }
-    result.queryUs[run] = TimeQueries(groups, expected, [&](Interval group) {
-        return counts.Get(group);
-    });
-}
-
-void CompareOrder(const Sequence<int>& ages, const Settings& settings,
-                  const std::string& order, std::ostream& csv) {
-    const auto groups = MakeGroups(settings);
-    std::vector<int> expected(groups.size());
-    Result avl{"AVL"};
-    Result hash{"Hash"};
-    Result linear{"Linear"};
-
-    for (int run = 0; run < repeats; ++run) {
+    template<class Search>
+    double TimeQueries(Search search) const {
+        std::vector<int> actual(queries.size());
         auto start = Clock::now();
-        for (std::size_t i = 0; i < groups.size(); ++i) {
-            expected[i] = CountInGroup(ages, groups[i]);
-        }
-        linear.buildMs[run] = Milliseconds(Clock::now() - start).count();
-        linear.queryUs[run] = TimeQueries(groups, expected, [&](Interval group) {
-            return CountInGroup(ages, group);
-        });
+        for (std::size_t i = 0; i < queries.size(); ++i) actual[i] = search(queries[i]);
+        double us = Elapsed(start);
+        if (actual != answers) throw std::logic_error("Ошибка при поиске группы");
+        return us;
+    }
 
-        // Меняем очерёдность, чтобы один словарь не был всегда первым.
-        AvlDictionary<Interval, int> tree;
-        HashDictionary<Interval, int, IntervalHash> table;
-        if (run % 2 == 0) {
-            MeasureDictionary(ages, settings, groups, expected, tree, avl, run);
-            MeasureDictionary(ages, settings, groups, expected, table, hash, run);
+    Timing Measure(Groups& groups) const {
+        auto start = Clock::now();
+        int skipped = BuildHistogram(people, settings, groups);
+        double build = Elapsed(start);
+        Verify(groups, keys, expected, people.get_length(), skipped);
+        double lookup = TimeQueries([&](Interval key) { return groups.Get(key).count; });
+        return {build, lookup};
+    }
+
+    Timing Linear() const {
+        auto start = Clock::now();
+        auto result = ScanAll(people, settings);
+        double build = Elapsed(start);
+        if (result != expected) throw std::logic_error("Ошибка контрольного подсчёта");
+        double lookup = TimeQueries([&](Interval key) { return CountInGroup(people, key, settings.metric).count; });
+        return {build, lookup};
+    }
+};
+
+std::ofstream Report(const std::string& path) {
+    std::ofstream file;
+    file.exceptions(std::ios::badbit | std::ios::failbit);
+    file.open(path);
+    file << std::fixed << std::setprecision(6);
+    return file;
+}
+
+void WriteHeader(std::ostream& csv) {
+    csv << "n,groups,metric,min,max,width,bounds_end_exclusive,order,query_seed,run,first,algorithm,"
+           "queries,build_us,lookup_us\n";
+}
+
+void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::string& algorithm, Timing t) {
+    const auto& cfg = exp.settings;
+    csv << exp.people.get_length() << ',' << exp.keys.size() << ','
+        << (cfg.metric == Metric::Age ? "age" : "height") << ',' << cfg.minValue << ',' << cfg.maxValue << ',';
+    if (cfg.boundaries.empty()) csv << cfg.width;
+    csv << ',';
+    for (std::size_t i = 0; i < cfg.boundaries.size(); ++i) {
+        if (i > 0) csv << ' ';
+        csv << cfg.boundaries[i];
+    }
+    csv << ",input," << seed << ',' << run << ',' << (run % 2 ? "AVL" : "Hash") << ',' << algorithm
+        << ',' << exp.queries.size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
+}
+
+Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
+    Measurements avl, hash;
+    for (int run = 1; run <= repeats; ++run) {
+        AvlGroups tree;
+        HashGroups table;
+        auto measure = [&](Groups& groups, const std::string& name, Measurements& result) {
+            Timing t = exp.Measure(groups);
+            result.Add(t);
+            if (rawCsv) WriteRun(*rawCsv, exp, run, name, t);
+        };
+        if (run % 2 == 1) {
+            measure(tree, "AVL", avl);
+            measure(table, "Hash", hash);
         } else {
-            MeasureDictionary(ages, settings, groups, expected, table, hash, run);
-            MeasureDictionary(ages, settings, groups, expected, tree, avl, run);
+            measure(table, "Hash", hash);
+            measure(tree, "AVL", avl);
         }
     }
-
-    for (const Result& result : {avl, hash, linear}) {
-        double buildMs = Median(result.buildMs);
-        double queryUs = Median(result.queryUs);
-        csv << ages.get_length() << ',' << order << ',' << result.method << ',' << seed << ','
-            << repeats << ',' << settings.minAge << ',' << settings.maxAge << ',';
-        if (settings.boundaries.empty()) csv << settings.width;
-        csv << ',' << groups.size() * queryRounds << ',' << buildMs << ',' << queryUs;
-        if (!settings.boundaries.empty()) {
-            csv << ',' << settings.boundaries.front();
-            for (std::size_t i = 1; i < settings.boundaries.size(); ++i) {
-                csv << ' ' << settings.boundaries[i];
-            }
-        }
-        csv << '\n';
-        std::cout << std::setw(8) << ages.get_length() << std::setw(12) << order
-                  << std::setw(9) << result.method << std::setw(12) << buildMs
-                  << std::setw(14) << queryUs << '\n';
-    }
-}
-
-void CompareOrders(const Sequence<int>& ages, const Settings& settings, std::ostream& csv) {
-    std::vector<int> data;
-    for (int i = 0; i < ages.get_length(); ++i) {
-        data.push_back(ages.get(i));
-    }
-    auto compare = [&](const std::string& order) {
-        MutableArraySequence<int> copy(data.data(), static_cast<int>(data.size()));
-        CompareOrder(copy, settings, order, csv);
-    };
-
-    std::sort(data.begin(), data.end());
-    compare("sorted");
-    std::reverse(data.begin(), data.end());
-    compare("reversed");
-    std::mt19937 random(seed);
-    std::shuffle(data.begin(), data.end(), random);
-    compare("shuffled");
-}
-
-std::ofstream OpenReport(const std::string& csvPath, const Settings& settings) {
-    MakeGroups(settings); // Проверяем настройки до открытия файла на запись.
-    std::ofstream csv(csvPath);
-    if (!csv) {
-        throw std::runtime_error("Не удалось открыть файл " + csvPath);
-    }
-    csv.exceptions(std::ios::badbit | std::ios::failbit);
-    csv << "n,order,algorithm,seed,repeats,min_age,max_age,width,queries,build_ms,query_us";
-    if (!settings.boundaries.empty()) csv << ",bounds_end_exclusive";
-    csv << '\n' << std::fixed << std::setprecision(6);
-    std::cout << std::right << "Медиана " << repeats << " повторов. Возраст " << settings.minAge << "–"
-              << settings.maxAge << ".\n       N     Порядок    Метод   Все, мс    Группа, мкс\n"
-              << std::fixed << std::setprecision(4);
-    return csv;
-}
-
-void FinishReport(std::ofstream& csv, const std::string& csvPath) {
-    csv.close();
-    std::cout << "Все ответы совпали с перебором. Результаты в " << csvPath << '\n';
+    Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};
+    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.keys.size()
+              << ", медианы " << repeats << " повторов (мкс). Построение / " << exp.queries.size()
+              << " запросов\n  AVL  " << result.avl.buildUs << " / " << result.avl.lookupUs
+              << "\n  Hash " << result.hash.buildUs << " / " << result.hash.lookupUs << '\n';
+    return result;
 }
 
 } // namespace
 
-void RunBenchmark(const std::string& csvPath) {
-    const Settings settings{0, 119, 5};
-    auto csv = OpenReport(csvPath, settings);
-    for (int size : {1000, 10000, 100000}) {
-        auto ages = GenerateAges(size, settings.minAge, settings.maxAge, seed);
-        CompareOrders(ages, settings, csv);
-    }
-    FinishReport(csv, csvPath);
+void CompareCurrent(const People& people, const Settings& settings, const std::string& csvPath) {
+    Experiment experiment(people, settings, queryCount);
+    auto csv = Report(csvPath);
+    WriteHeader(csv);
+    Compare(experiment, 3, &csv);
+    csv.close();
+    std::cout << "Результаты сверены с перебором. Файл " << csvPath << '\n';
 }
 
-void RunBenchmark(const Sequence<int>& ages, const Settings& settings, const std::string& csvPath) {
-    auto csv = OpenReport(csvPath, settings);
-    CompareOrders(ages, settings, csv);
-    FinishReport(csv, csvPath);
+void RunSeries(const std::string& csvPath, const std::string& svgPath) {
+    namespace fs = std::filesystem;
+    if (fs::weakly_canonical(csvPath) == fs::weakly_canonical(svgPath) ||
+        (fs::exists(csvPath) && fs::exists(svgPath) && fs::equivalent(csvPath, svgPath))) {
+        throw std::invalid_argument("Укажите разные файлы для CSV и SVG");
+    }
+    auto csv = Report(csvPath);
+    WriteHeader(csv);
+    std::vector<Sample> medians;
+    Settings settings{0, 100, 1};
+    for (int n : {1000, 10000, 25000, 50000, 100000}) {
+        auto people = Generate(n, 0, 100, seed);
+        Experiment experiment(people, settings, queryCount);
+        medians.push_back(Compare(experiment, 5, &csv));
+    }
+    csv.close();
+    SaveChart(svgPath, medians);
+    std::cout << "Результаты сверены с перебором. Файлы " << csvPath << " и " << svgPath << '\n';
+}
+
+// Отдельный опыт из ТЗ. Для прямого перебора используем короткую серию запросов.
+void RunBenchmark(const std::string& csvPath) {
+    const Settings settings{0, 119, 5};
+    constexpr int repeats = 7;
+    constexpr int queries = 240;
+    auto csv = Report(csvPath);
+    csv << "n,order,algorithm,seed,repeats,min_age,max_age,width,queries,build_ms,query_us\n";
+    for (int n : {1000, 10000, 100000}) {
+        auto people = Generate(n, 0, 119, seed);
+        std::vector<Participant> data;
+        for (int i = 0; i < n; ++i) data.push_back(people.get(i));
+        auto process = [&](const std::string& order) {
+            std::cout << order << '\n';
+            People copy(data.data(), n);
+            Experiment experiment(copy, settings, queries);
+            Sample pair = Compare(experiment, repeats, nullptr);
+            Measurements linear;
+            for (int i = 0; i < repeats; ++i) linear.Add(experiment.Linear());
+            auto row = [&](const std::string& name, Timing time) {
+                csv << n << ',' << order << ',' << name << ',' << seed << ',' << repeats
+                    << ",0,119,5," << queries << ',' << time.buildUs / 1000 << ',' << time.lookupUs / queries << '\n';
+            };
+            row("AVL", pair.avl);
+            row("Hash", pair.hash);
+            Timing scan = linear.Summary();
+            row("Linear", scan);
+            std::cout << "  Перебор " << scan.buildUs << " / " << scan.lookupUs << '\n';
+        };
+        std::sort(data.begin(), data.end(), [](Participant a, Participant b) { return a.age < b.age; });
+        process("sorted");
+        std::reverse(data.begin(), data.end());
+        process("reversed");
+        std::mt19937 random(seed);
+        std::shuffle(data.begin(), data.end(), random);
+        process("shuffled");
+    }
+    csv.close();
+    std::cout << "Результаты сверены с перебором. Файл " << csvPath << '\n';
 }

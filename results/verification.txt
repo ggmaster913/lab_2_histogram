@@ -1,50 +1,51 @@
-Проверка ЛР 2. Гистограмма возрастов
+Проверка ЛР 2. Возраст и рост
 
 Debug
 ctest --test-dir build --output-on-failure
- 1/19 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........................   Passed    0.01 sec
- 2/19 Test  #2: Groups.RejectsInvalidSettings .......................................   Passed    0.01 sec
- 3/19 Test  #3: Groups.CustomBoundariesIncludeOrExcludeTheEnd .......................   Passed    0.00 sec
- 4/19 Test  #4: Groups.RejectsInvalidCustomBoundaries ...............................   Passed    0.00 sec
- 5/19 Test  #5: HistogramTest.DemoThroughAbstractDictionary .........................   Passed    0.00 sec
- 6/19 Test  #6: HistogramTest.EmptyDataAndRepeatedBuild .............................   Passed    0.00 sec
- 7/19 Test  #7: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...................   Passed    0.00 sec
- 8/19 Test  #8: HistogramTest.UnitWidthAndIdenticalAges .............................   Passed    0.00 sec
- 9/19 Test  #9: HistogramTest.CountsAgreeWithIndependentScan ........................   Passed    0.01 sec
-10/19 Test #10: HistogramTest.UnequalGroupsMatchIndependentScanOnBothDictionaries ...   Passed    0.00 sec
-11/19 Test #11: Generation.FixedSeedAndWrongParameters ..............................   Passed    0.00 sec
-12/19 Test #12: Dictionary.SameContractForBothImplementations .......................   Passed    0.00 sec
-13/19 Test #13: Dictionary.TryGetDistinguishesMissingFromZero .......................   Passed    0.00 sec
-14/19 Test #14: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......................   Passed    0.01 sec
-15/19 Test #15: Avl.RemovingRootWithTwoChildrenKeepsAllOtherCounts ..................   Passed    0.00 sec
-16/19 Test #16: Hash.ThreeDifferentGroupsInOneBucket ................................   Passed    0.00 sec
-17/19 Test #17: Hash.GrowthAndShrinkKeepAllRemainingEntries .........................   Passed    0.00 sec
-18/19 Test #18: Hash.CustomCapacitySurvivesRebuildAndClear ..........................   Passed    0.00 sec
-19/19 Test #19: Benchmark.CurrentListAndCsv .........................................   Passed    0.60 sec
-100% tests passed, 0 tests failed out of 19
-Total Test time (real) =   1.35 sec
+ 1/26 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........................   Passed    0.01 sec
+ 2/26 Test  #2: Groups.RejectsInvalidSettings .......................................   Passed    0.01 sec
+ 3/26 Test  #3: Groups.CustomBoundariesIncludeOrExcludeTheEnd .......................   Passed    0.01 sec
+ 4/26 Test  #4: Groups.RejectsInvalidCustomBoundaries ...............................   Passed    0.00 sec
+ 5/26 Test  #5: HistogramTest.DemoThroughAbstractDictionary .........................   Passed    0.00 sec
+ 6/26 Test  #6: HistogramTest.EmptyDataAndRepeatedBuild .............................   Passed    0.00 sec
+ 7/26 Test  #7: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...................   Passed    0.00 sec
+ 8/26 Test  #8: HistogramTest.UnitWidthAndIdenticalAges .............................   Passed    0.00 sec
+ 9/26 Test  #9: HistogramTest.CountsAgreeWithIndependentScan ........................   Passed    0.01 sec
+10/26 Test #10: HistogramTest.UnequalGroupsMatchIndependentScanOnBothDictionaries ...   Passed    0.00 sec
+11/26 Test #11: Generation.FixedSeedAndWrongParameters ..............................   Passed    0.00 sec
+12/26 Test #12: Dictionary.SameContractForBothImplementations .......................   Passed    0.00 sec
+13/26 Test #13: Dictionary.TryGetDistinguishesMissingFromZero .......................   Passed    0.00 sec
+14/26 Test #14: Dictionary.Hash .....................................................   Passed    0.00 sec
+15/26 Test #15: Dictionary.EarlyRehash ..............................................   Passed    0.00 sec
+16/26 Test #16: Dictionary.CollisionGrowthShrink ....................................   Passed    0.00 sec
+17/26 Test #17: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......................   Passed    0.01 sec
+18/26 Test #18: Avl.RemovingRootWithTwoChildrenKeepsAllOtherCounts ..................   Passed    0.00 sec
+19/26 Test #19: Hash.ThreeDifferentGroupsInOneBucket ................................   Passed    0.00 sec
+20/26 Test #20: Hash.GrowthAndShrinkKeepAllRemainingEntries .........................   Passed    0.00 sec
+21/26 Test #21: Hash.CustomCapacitySurvivesRebuildAndClear ..........................   Passed    0.00 sec
+22/26 Test #22: StatsTest.EmptyAndMergedGroups ......................................   Passed    0.00 sec
+23/26 Test #23: Histogram.AgeHeightAndOutside .......................................   Passed    0.00 sec
+24/26 Test #24: Histogram.RandomAgainstScan .........................................   Passed    0.02 sec
+25/26 Test #25: Histogram.VerifyRejectsIncorrectStatsOrSkipped ......................   Passed    0.00 sec
+26/26 Test #26: Benchmark.Export ....................................................   Passed    1.49 sec
+100% tests passed, 0 tests failed out of 26
+Total Test time (real) =   3.02 sec
 
 Release
 ctest --test-dir build-release --output-on-failure
-100% tests passed, 0 tests failed out of 19
-Total Test time (real) =   2.14 sec
+100% tests passed, 0 tests failed out of 26
+Total Test time (real) =   1.45 sec
 
-Debug с AddressSanitizer и UndefinedBehaviorSanitizer
+Debug, ASan и UBSan
 ctest --test-dir build-san --output-on-failure
-100% tests passed, 0 tests failed out of 19
-Total Test time (real) =   1.66 sec
+100% tests passed, 0 tests failed out of 26
+Total Test time (real) =   4.45 sec
 
-Проверка консоли
-build OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
-build-release OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
-build-san OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
-Release: 60 наборов границ с разной шириной, 209 возрастов, 2 словаря. Все счётчики совпали с независимым пересчётом.
-
-Проверка утечек в macOS
+Проверка утечек macOS, leaks --atExit
 lab_tests — 0 leaks for 0 total leaked bytes.
-lab2 (демо, ручные границы, хеш-таблица) — 0 leaks for 0 total leaked bytes.
+lab2, команды 1, 6 → 2, 9, 8, 11 → 2, 6 → 2, 10, 0 — 0 leaks for 0 total leaked bytes.
 
-Замеры в режиме Release
-./build-release/lab2 --benchmark benchmark.csv
-27 строк, 7 повторов, 240 запросов в каждом повторе.
-Все ответы совпали с перебором. Результаты в benchmark.csv
+Дополнительная проверка выпуска
+72 набора на двух словарях, возраст и рост, равные и ручные интервалы. Все поля и пропуски совпали с расчётом Python.
+Пройдено исправление ввода, выход по концу файла и сравнение 10 000 участников при 101 группе.
+В серии 50 строк. Чередование запусков верно. Все 20 значений на SVG совпали с медианами CSV.

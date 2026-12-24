@@ -6,6 +6,12 @@
 
 #include <type_traits>
 
+People Ages(std::initializer_list<int> ages) {
+    People people;
+    for (int age : ages) people.append({age, 170});
+    return people;
+}
+
 using Tree = AvlDictionary<Interval, int>;
 using Table = HashDictionary<Interval, int, IntervalHash>;
 
@@ -28,68 +34,66 @@ TEST(Groups, RejectsInvalidSettings) {
     EXPECT_THROW(MakeGroups({0, 121, 1}), std::invalid_argument);
 }
 
-void CheckDemo(IDictionary<Interval, int>& counts) {
-    int input[] = {18, 20, 20, 21, 26, 27, 31};
-    MutableArraySequence<int> ages(input, 7);
+void CheckDemo(Groups& counts) {
+    People ages = Ages({18, 20, 20, 21, 26, 27, 31});
 
     EXPECT_EQ(BuildHistogram(ages, {18, 28, 3}, counts), 1);
     EXPECT_EQ(counts.GetCount(), 4);
-    EXPECT_EQ(counts.Get({18, 20}), 3);
-    EXPECT_EQ(counts.Get({21, 23}), 1);
-    EXPECT_EQ(counts.Get({24, 26}), 1);
-    EXPECT_EQ(counts.Get({27, 28}), 1);
+    EXPECT_EQ(counts.Get({18, 20}).count, 3);
+    EXPECT_EQ(counts.Get({21, 23}).count, 1);
+    EXPECT_EQ(counts.Get({24, 26}).count, 1);
+    EXPECT_EQ(counts.Get({27, 28}).count, 1);
 }
 
 TEST(HistogramTest, DemoThroughAbstractDictionary) {
-    Tree tree;
-    Table table;
+    AvlGroups tree;
+    HashGroups table;
     CheckDemo(tree);
     CheckDemo(table);
 }
 
 TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
-    Table table;
+    HashGroups table;
     CheckDemo(table);
-    MutableArraySequence<int> empty;
+    People empty;
     EXPECT_EQ(BuildHistogram(empty, {10, 14, 3}, table), 0);
     EXPECT_EQ(table.GetCount(), 2);
-    EXPECT_EQ(table.Get({10, 12}), 0);
-    EXPECT_EQ(table.Get({13, 14}), 0);
+    EXPECT_EQ(table.Get({10, 12}).count, 0);
+    EXPECT_EQ(table.Get({13, 14}).count, 0);
     EXPECT_FALSE(table.ContainsKey({18, 20}));
 }
 
 TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
-    int input[] = {17, 18, 20, 24, 25};
-    MutableArraySequence<int> ages(input, 5);
-    Tree tree;
+    People ages = Ages({17, 18, 20, 24, 25});
+    AvlGroups tree;
     EXPECT_EQ(BuildHistogram(ages, {18, 24, 3}, tree), 2);
-    EXPECT_EQ(tree.Get({18, 20}), 2);
-    EXPECT_EQ(tree.Get({21, 23}), 0);
-    EXPECT_EQ(tree.Get({24, 24}), 1);
+    EXPECT_EQ(tree.Get({18, 20}).count, 2);
+    EXPECT_EQ(tree.Get({21, 23}).count, 0);
+    EXPECT_EQ(tree.Get({24, 24}).count, 1);
 }
 
 TEST(HistogramTest, UnitWidthAndIdenticalAges) {
-    const auto ages = GenerateAges(30, 20, 20, 42);
-    Table table;
+    const auto ages = Generate(30, 20, 20, 42);
+    HashGroups table;
     EXPECT_EQ(BuildHistogram(ages, {19, 21, 1}, table), 0);
-    EXPECT_EQ(table.Get({19, 19}), 0);
-    EXPECT_EQ(table.Get({20, 20}), 30);
-    EXPECT_EQ(table.Get({21, 21}), 0);
+    EXPECT_EQ(table.Get({19, 19}).count, 0);
+    EXPECT_EQ(table.Get({20, 20}).count, 30);
+    EXPECT_EQ(table.Get({21, 21}).count, 0);
 }
 
 TEST(HistogramTest, CountsAgreeWithIndependentScan) {
-    const auto ages = GenerateAges(1500, 0, 120, 42);
-    Tree tree;
-    Table table;
+    const auto ages = Generate(1500, 0, 120, 42);
+    AvlGroups tree;
+    HashGroups table;
     for (int width : {1, 3, 5, 12, 121}) {
         Settings settings{7, 105, width};
         int skipped = BuildHistogram(ages, settings, tree);
         ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
         int total = 0;
         for (Interval group : MakeGroups(settings)) {
-            int expected = CountInGroup(ages, group);
-            EXPECT_EQ(tree.Get(group), expected);
-            EXPECT_EQ(table.Get(group), expected);
+            int expected = CountInGroup(ages, group, Metric::Age).count;
+            EXPECT_EQ(tree.Get(group).count, expected);
+            EXPECT_EQ(table.Get(group).count, expected);
             total += expected;
         }
         EXPECT_EQ(total + skipped, ages.get_length());
@@ -98,9 +102,9 @@ TEST(HistogramTest, CountsAgreeWithIndependentScan) {
 }
 
 TEST(Generation, FixedSeedAndWrongParameters) {
-    EXPECT_EQ(GenerateAges(100, 0, 120, 31), GenerateAges(100, 0, 120, 31));
-    EXPECT_THROW(GenerateAges(10, 30, 18, 1), std::invalid_argument);
-    EXPECT_THROW(GenerateAges(-1, 0, 120, 1), std::invalid_argument);
+    EXPECT_EQ(Generate(100, 0, 120, 31), Generate(100, 0, 120, 31));
+    EXPECT_THROW(Generate(10, 30, 18, 1), std::invalid_argument);
+    EXPECT_THROW(Generate(-1, 0, 120, 1), std::invalid_argument);
 }
 
 void CheckDictionary(IDictionary<Interval, int>& counts) {
@@ -199,22 +203,21 @@ TEST(Groups, RejectsInvalidCustomBoundaries) {
 }
 
 TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
-    int input[] = {17, 18, 20, 20, 21, 26, 27, 28, 31};
-    MutableArraySequence<int> ages(input, 9);
-    Tree tree;
-    Table table;
+    People ages = Ages({17, 18, 20, 20, 21, 26, 27, 28, 31});
+    AvlGroups tree;
+    HashGroups table;
     for (bool includeLast : {true, false}) {
         auto settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
         int skipped = includeLast ? 2 : 3;
         ASSERT_EQ(BuildHistogram(ages, settings, tree), skipped);
         ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
         for (auto group : MakeGroups(settings)) {
-            int expected = CountInGroup(ages, group);
-            EXPECT_EQ(tree.Get(group), expected);
-            EXPECT_EQ(table.Get(group), expected);
+            int expected = CountInGroup(ages, group, Metric::Age).count;
+            EXPECT_EQ(tree.Get(group).count, expected);
+            EXPECT_EQ(table.Get(group).count, expected);
         }
-        EXPECT_EQ(table.Get({22, 23}), 0);
-        EXPECT_EQ(tree.Get({18, 20}), 3);
+        EXPECT_EQ(table.Get({22, 23}).count, 0);
+        EXPECT_EQ(tree.Get({18, 20}).count, 3);
     }
 }
 
@@ -264,4 +267,116 @@ TEST(Hash, CustomCapacitySurvivesRebuildAndClear) {
     table.Clear();
     EXPECT_EQ(table.GetCapacity(), 3);
     EXPECT_EQ(table.GetCount(), 0);
+}
+
+TEST(StatsTest, EmptyAndMergedGroups) {
+    Stats stats;
+    EXPECT_THROW(stats.Average(), std::domain_error);
+    stats.Merge({1, 18, 18, 18});
+    stats.Merge({});
+    stats.Merge({2, 40, 20, 20});
+    EXPECT_EQ(stats, (Stats{3, 58, 18, 20}));
+    EXPECT_DOUBLE_EQ(stats.Average(), 58.0 / 3);
+}
+
+TEST(Histogram, AgeHeightAndOutside) {
+    const Participant input[] = {{18, 150}, {20, 175}, {20, 160}, {31, 180}};
+    People people(input, 4);
+    HashGroups table;
+    EXPECT_EQ(BuildHistogram(people, {18, 28, 3}, table), 1);
+    EXPECT_EQ(table.Get({18, 20}), (Stats{3, 58, 18, 20}));
+    EXPECT_EQ(table.Get({21, 23}), Stats{});
+    auto settings = CustomSettings({150, 160, 180}, true, Metric::Height);
+    EXPECT_EQ(BuildHistogram(people, settings, table), 0);
+    EXPECT_EQ(table.Get({150, 159}), (Stats{1, 150, 150, 150}));
+    EXPECT_EQ(table.Get({160, 180}), (Stats{3, 515, 160, 180}));
+    EXPECT_FALSE(table.ContainsKey({18, 20}));
+    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, Metric::Height)), (std::vector<Interval>{{300,300}}));
+    EXPECT_THROW(CustomSettings({0,50}, true, Metric::Height), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({50,301}, true, Metric::Height), std::invalid_argument);
+}
+
+TEST(Histogram, RandomAgainstScan) {
+    AvlGroups tree;
+    HashGroups table;
+    for (unsigned seed = 0; seed < 14; ++seed) {
+        People people = Generate(300, 0, 120, seed);
+        for (auto settings : std::vector<Settings>{{0,120,1}, {10,90,7}, {145,205,8,{},Metric::Height},
+                  CustomSettings({120,150,157,198,212}, false, Metric::Height), CustomSettings({0,1,5,40,55,120}, true)}) {
+            auto keys = MakeGroups(settings);
+            auto expected = ScanAll(people, settings);
+            for (Groups* dict : std::vector<Groups*>{&tree, &table}) {
+                int skipped = BuildHistogram(people, settings, *dict);
+                EXPECT_NO_THROW(Verify(*dict, keys, expected, people.get_length(), skipped));
+            }
+            EXPECT_TRUE(tree.IsBalanced());
+        }
+    }
+}
+
+TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
+    auto people = Ages({18,20,25});
+    Settings settings{18,20,3};
+    AvlGroups tree;
+    int skipped = BuildHistogram(people, settings, tree);
+    auto expected = ScanAll(people, settings);
+    auto keys = MakeGroups(settings);
+    EXPECT_THROW(Verify(tree, keys, expected, 3, 0), std::logic_error);
+    ++tree.At({18,20}).sum;
+    EXPECT_THROW(Verify(tree, keys, expected, 3, skipped), std::logic_error);
+    tree.Clear();
+    EXPECT_THROW(Verify(tree, keys, expected, 3, skipped), std::logic_error);
+}
+
+TEST(Dictionary, Hash) {
+    IntervalHash hash;
+    EXPECT_GT(hash({0,0}), 0u);
+    EXPECT_EQ(hash({0,0}) % 8, 0u);
+    EXPECT_EQ(hash({18,20}) % 8, 2u);
+    EXPECT_EQ(hash({21,23}) % 8, 3u);
+    EXPECT_EQ(hash({24,26}) % 8, 4u);
+    EXPECT_EQ(hash({27,28}) % 8, 3u);
+    EXPECT_EQ(hash({21,23}) % 16, 11u);
+    EXPECT_EQ(hash({27,28}) % 16, 3u);
+    Table table;
+    table.Add({21,23}, 10);
+    table.Add({27,28}, 20);
+    ++table.At({27,28});
+    EXPECT_EQ(table.Get({21,23}), 10);
+    EXPECT_EQ(table.Get({27,28}), 21);
+}
+
+struct Identity {
+    int operator()(int value) const { return value; }
+};
+
+TEST(Dictionary, EarlyRehash) {
+    HashDictionary<int,int,Identity> table;
+    for (int i = 0; i < 5; ++i) table.Add(i, 10 + i);
+    EXPECT_EQ(table.GetCapacity(), 8);
+    EXPECT_THROW(table.Add(0, 0), std::invalid_argument);
+    EXPECT_EQ(table.GetCapacity(), 8);
+    table.Add(8, table.Get(0));
+    EXPECT_EQ(table.GetCapacity(), 16);
+    EXPECT_EQ(table.Get(8), 10);
+    table.Remove(8);
+    EXPECT_EQ(table.GetCapacity(), 16);
+    table.Remove(4);
+    EXPECT_EQ(table.GetCapacity(), 8);
+    for (int i = 0; i < 4; ++i) EXPECT_EQ(table.Get(i), i + 10);
+}
+
+TEST(Dictionary, CollisionGrowthShrink) {
+    HashDictionary<Interval,int,ConstantHash> table;
+    for (int i = 0; i < 5; ++i) table.Add({i,i}, i);
+    EXPECT_EQ(table.GetCapacity(), 8);
+    table.Add({5,5}, 5);
+    EXPECT_EQ(table.GetCapacity(), 16);
+    for (int i = 6; i < 100; ++i) table.Add({i,i}, i);
+    for (int i = 1; i <= 98; ++i) table.Remove({i,i});
+    EXPECT_EQ(table.GetCapacity(), 8);
+    EXPECT_EQ(table.GetCount(), 2);
+    EXPECT_EQ(table.Get({0,0}), 0);
+    EXPECT_EQ(table.Get({99,99}), 99);
+    EXPECT_THROW(table.Get({77,77}), std::out_of_range);
 }

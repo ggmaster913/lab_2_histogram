@@ -80,7 +80,10 @@ public:
         }
         // Копируем пару до перестройки на случай, если value взято из этой таблицы.
         Entry entry{key, value};
-        if (count + 1 == GetCapacity()) {
+        // При загрузке больше половины растём раньше, если цепочка уже занята.
+        int capacity = GetCapacity();
+        bool collision = !buckets[BucketIndex(key, capacity)].empty();
+        if (count + 1 == capacity || (collision && count > capacity / 2)) {
             if (GetCapacity() > std::numeric_limits<int>::max() / 2) {
                 throw std::length_error("Достигнут предел числа корзин");
             }

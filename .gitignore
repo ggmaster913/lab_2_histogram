@@ -13,3 +13,6 @@ __pycache__/
 .env
 .env.*
 /benchmark-current.csv
+/results.csv
+/series.csv
+/series.svg

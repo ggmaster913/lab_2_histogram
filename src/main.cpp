@@ -32,39 +32,43 @@ int ReadNumber(const std::string& prompt, int low, int high) {
     }
 }
 
-MutableArraySequence<int> ReadAges() {
+People Manual() {
     int count = ReadNumber("Сколько человек (0–10000)? ", 0, 10000);
-    MutableArraySequence<int> ages;
+    People people;
     for (int i = 0; i < count; ++i) {
-        int age = ReadNumber("Возраст № " + std::to_string(i + 1) + " (0–120): ", 0, 120);
-        ages.append(age);
+        std::cout << "Участник № " << i + 1 << '\n';
+        int age = ReadNumber("Возраст (0–120 лет): ", 0, 120);
+        int height = ReadNumber("Рост (1–300 см): ", 1, 300);
+        people.append({age, height});
     }
-    return ages;
+    return people;
 }
 
-MutableArraySequence<int> ReadGeneration() {
+People ReadGeneration() {
     int count = ReadNumber("Сколько человек (0–200000)? ", 0, 200000);
     int first = ReadNumber("Минимальный возраст (0–120): ", 0, 120);
     int last = ReadNumber("Максимальный возраст: ", first, 120);
     int seed = ReadNumber("Зерно генератора (0–1000000000): ", 0, 1000000000);
-    return GenerateAges(count, first, last, seed);
+    std::cout << "Рост генерируется в пределах 140–210 см.\n";
+    return Generate(count, first, last, seed);
 }
 
-Settings ReadSettings() {
-    int first = ReadNumber("Нижняя граница (0–120): ", 0, 120);
-    int last = ReadNumber("Верхняя граница: ", first, 120);
-    int width = ReadNumber("Ширина группы в годах (1–121): ", 1, 121);
-    return {first, last, width};
+Settings ReadSettings(Metric metric) {
+    Interval limits = Limits(metric);
+    int first = ReadNumber("Нижняя граница: ", limits.first, limits.last);
+    int last = ReadNumber("Верхняя граница: ", first, limits.last);
+    int width = ReadNumber("Шаг: ", 1, limits.last - limits.first + 1);
+    return {first, last, width, {}, metric};
 }
 
-Settings ReadCustomSettings() {
+Settings ReadCustomSettings(Metric metric) {
     while (true) {
-        std::cout << "Границы через пробел, например 18 21 27 28. Внутренняя граница начинает новую группу.\n"
-                     "Последняя граница может быть 121, если её исключить.\nГраницы: ";
+        std::cout << "Введите границы через пробел, например "
+                  << (metric == Metric::Age ? "18 21 27 28" : "140 160 185 210") << ".\n"
+                  << "Внутренняя граница начинает новую группу. Исключённый конец может равняться "
+                  << Limits(metric).last + 1 << ".\nГраницы: ";
         std::string line;
-        if (!std::getline(std::cin, line)) {
-            throw EndOfInput{};
-        }
+        if (!std::getline(std::cin, line)) throw EndOfInput{};
         std::istringstream input(line);
         std::vector<int> bounds;
         std::string token;
@@ -84,100 +88,115 @@ Settings ReadCustomSettings() {
         }
         bool includeLast = ReadNumber("Включить последнюю границу? 1 — да, 0 — нет: ", 0, 1);
         try {
-            return CustomSettings(bounds, includeLast);
+            return CustomSettings(bounds, includeLast, metric);
         } catch (const std::invalid_argument& error) {
             std::cout << error.what() << '\n';
         }
     }
 }
 
-void ShowAges(const Sequence<int>& ages) {
-    if (ages.is_empty()) {
-        std::cout << "Список пуст.\n";
-        return;
-    }
-    for (int i = 0; i < ages.get_length(); ++i) {
-        if (i > 0 && i % 100 == 0 && ReadNumber("Показать ещё? 1 — да, 0 — нет: ", 0, 1) == 0) {
-            break;
-        }
-        std::cout << std::setw(4) << ages.get(i);
-        if ((i + 1) % 20 == 0) {
-            std::cout << '\n';
-        }
-    }
-    std::cout << '\n';
+std::string Label(Interval group) {
+    return std::to_string(group.first) + "–" + std::to_string(group.last);
 }
 
-void ShowHistogram(const Sequence<int>& ages, const Settings& settings, IDictionary<Interval, int>& counts) {
-    const int skipped = BuildHistogram(ages, settings, counts);
-    const auto groups = MakeGroups(settings);
+void ShowPeople(const People& people, const Settings& settings, bool explain) {
+    if (people.is_empty()) std::cout << "Список пуст.\n";
+    auto keys = MakeGroups(settings);
+    for (int i = 0; i < people.get_length(); ++i) {
+        if (i > 0 && i % 100 == 0 && !ReadNumber("Показать ещё? 1 — да, 0 — нет: ", 0, 1)) break;
+        const Participant& person = people.get(i);
+        std::cout << i + 1 << ". " << person.age << " лет, " << person.height << " см";
+        if (explain) {
+            int value = ValueOf(person, settings.metric);
+            int number = GroupNumber(value, settings);
+            std::cout << " | " << value << " → ";
+            if (number < 0) std::cout << "вне диапазона";
+            else std::cout << "группа № " << number << " → " << Label(keys[number]);
+        }
+        std::cout << '\n';
+    }
+}
+
+void ShowHistogram(const People& people, const Settings& settings, Groups& groups) {
+    int skipped = BuildHistogram(people, settings, groups);
+    auto keys = MakeGroups(settings);
+    Verify(groups, keys, ScanAll(people, settings), people.get_length(), skipped);
     int maximum = 0;
-    for (Interval group : groups) {
-        maximum = std::max(maximum, counts.Get(group));
+    for (Interval key : keys) maximum = std::max(maximum, groups.Get(key).count);
+    int scale = std::max(1, (maximum + 39) / 40);
+    std::cout << (settings.metric == Metric::Age ? "Возраст, лет" : "Рост, см")
+              << " | 1 # = до " << scale << " чел.\n"
+              << "Группа    Человек    Сумма   Мин.   Макс.   Среднее   Гистограмма\n";
+    for (Interval key : keys) {
+        const Stats& stats = groups.Get(key);
+        std::cout << std::left << std::setw(12) << Label(key) << std::right
+                  << std::setw(7) << stats.count << std::setw(9) << stats.sum;
+        if (stats.count == 0) {
+            std::cout << "      —       —         —\n";
+        } else {
+            int length = (stats.count + scale - 1) / scale;
+            std::cout << std::setw(7) << stats.minimum << std::setw(8) << stats.maximum
+                      << std::fixed << std::setprecision(2) << std::setw(10) << stats.Average()
+                      << "   " << std::string(length, '#') << '\n';
+        }
     }
-
-    // На большом наборе ограничиваем длину столбца 40 символами.
-    const int scale = std::max(1, (maximum + 39) / 40);
-    std::cout << "Возраст    Человек    Гистограмма (1 # = до " << scale << " чел.)\n";
-    for (Interval group : groups) {
-        int count = counts.Get(group);
-        int length = (count + scale - 1) / scale;
-        std::string label = std::to_string(group.first) + "–" + std::to_string(group.last);
-        std::cout << std::left << std::setw(11) << label << std::right << std::setw(9) << count << "    " << std::string(length, '#') << '\n';
-    }
-    std::cout << "Учтено: " << ages.get_length() - skipped << ". Вне диапазона: " << skipped << ".\n";
+    std::cout << "Учтено: " << people.get_length() - skipped << ". Вне диапазона: " << skipped
+              << ". Проверка перебором пройдена.\n";
 }
 
-void ChooseDictionary(const Sequence<int>& ages, const Settings& settings) {
-    int choice = ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2);
-    if (choice == 1) {
-        AvlDictionary<Interval, int> tree;
-        ShowHistogram(ages, settings, tree);
+void ChooseDictionary(const People& people, const Settings& settings) {
+    if (ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 1) {
+        AvlGroups tree;
+        ShowHistogram(people, settings, tree);
     } else {
-        HashDictionary<Interval, int, IntervalHash> table;
-        ShowHistogram(ages, settings, table);
+        HashGroups table;
+        ShowHistogram(people, settings, table);
     }
 }
 
 void Menu() {
-    MutableArraySequence<int> ages;
+    People people;
     Settings settings{18, 28, 3};
-
     while (true) {
-        std::cout << "\nГистограмма возрастов | Человек: " << ages.get_length()
-                  << " | Диапазон: " << settings.minAge << "–" << settings.maxAge
+        std::cout << "\nУчастников: " << people.get_length()
+                  << (settings.metric == Metric::Age ? " | Возраст, лет: " : " | Рост, см: ")
+                  << Label({settings.minValue, settings.maxValue})
                   << (settings.boundaries.empty() ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
-                  << "\n1. Демонстрация\n"
-                     "2. Ввести возраста вручную\n"
-                     "3. Сгенерировать возраста\n"
-                     "4. Показать исходные возраста\n"
-                     "5. Задать диапазон и ширину групп\n"
-                     "6. Выбрать словарь и построить гистограмму\n"
-                     "7. Сравнить на готовых наборах и сохранить benchmark.csv\n"
-                     "8. Задать свои границы групп\n"
-                     "9. Сравнить на текущем списке и сохранить benchmark-current.csv\n"
-                     "0. Выход\n";
-        int choice = ReadNumber("Команда: ", 0, 9);
-        switch (choice) {
-            case 0: return;
-            case 1: {
-                const int example[] = {18, 20, 20, 21, 26, 27, 31};
-                ages = MutableArraySequence<int>(example, 7);
-                settings = {18, 28, 3};
-                ShowAges(ages);
-                std::cout << "AVL. Возраст 20 встречается дважды. Оба участника попадают в группу 18–20.\n";
-                AvlDictionary<Interval, int> tree;
-                ShowHistogram(ages, settings, tree);
-                break;
+                  << "\n 1. Демонстрация на AVL\n 2. Ввести участников вручную\n 3. Сгенерировать участников\n"
+                     " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
+                     " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
+                     " 9. Показать распределение по шагам\n10. Запустить серию замеров (series.csv, series.svg)\n"
+                     "11. Выбрать возраст или рост\n12. Задать свои границы групп\n 0. Выход\n";
+        int choice = ReadNumber("Команда: ", 0, 12);
+        try {
+            switch (choice) {
+                case 0: return;
+                case 1: {
+                    const Participant demo[] = {{18,165}, {20,172}, {20,180}, {21,170}, {26,190}, {27,177}, {31,182}};
+                    people = People(demo, 7);
+                    settings = {18, 28, 3};
+                    ShowPeople(people, settings, false);
+                    AvlGroups tree;
+                    ShowHistogram(people, settings, tree);
+                    break;
+                }
+                case 2: people = Manual(); break;
+                case 3: people = ReadGeneration(); break;
+                case 4: ShowPeople(people, settings, false); break;
+                case 5: settings = ReadSettings(settings.metric); break;
+                case 6: ChooseDictionary(people, settings); break;
+                case 7: RunBenchmark("benchmark.csv"); break;
+                case 8: CompareCurrent(people, settings, "results.csv"); break;
+                case 9: ShowPeople(people, settings, true); break;
+                case 10: RunSeries("series.csv", "series.svg"); break;
+                case 11:
+                    settings = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
+                        ? Settings{18, 28, 3} : Settings{140, 210, 10, {}, Metric::Height};
+                    break;
+                case 12: settings = ReadCustomSettings(settings.metric); break;
             }
-            case 2: ages = ReadAges(); break;
-            case 3: ages = ReadGeneration(); break;
-            case 4: ShowAges(ages); break;
-            case 5: settings = ReadSettings(); break;
-            case 6: ChooseDictionary(ages, settings); break;
-            case 7: RunBenchmark("benchmark.csv"); break;
-            case 8: settings = ReadCustomSettings(); break;
-            case 9: RunBenchmark(ages, settings, "benchmark-current.csv"); break;
+        } catch (const std::ios_base::failure& error) {
+            std::cerr << "Проверьте путь и права на запись отчёта. " << error.what() << '\n';
         }
     }
 }
@@ -186,12 +205,13 @@ void Menu() {
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc == 1) {
-            Menu();
-        } else if (argc <= 3 && std::string(argv[1]) == "--benchmark") {
+        if (argc == 1) Menu();
+        else if (argc <= 3 && std::string(argv[1]) == "--benchmark") {
             RunBenchmark(argc == 3 ? argv[2] : "benchmark.csv");
+        } else if ((argc == 2 || argc == 4) && std::string(argv[1]) == "--series") {
+            RunSeries(argc == 4 ? argv[2] : "series.csv", argc == 4 ? argv[3] : "series.svg");
         } else {
-            std::cerr << "Запуск: lab2 [--benchmark [путь-к-CSV]]\n";
+            std::cerr << "Запуск: lab2 [--benchmark [CSV] | --series [CSV SVG]]\n";
             return 2;
         }
     } catch (const EndOfInput&) {
