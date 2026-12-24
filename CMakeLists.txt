@@ -31,6 +31,18 @@ target_link_libraries(lab2 PRIVATE lab_core)
 add_executable(sem3_laba_2 EXCLUDE_FROM_ALL src/main.cpp)
 target_link_libraries(sem3_laba_2 PRIVATE lab_core)
 
+# Графическое окно использует тот же C++ код, что и консоль.
+# Консоль и тесты ядра можно собрать и без Qt.
+find_package(QT NAMES Qt6 Qt5 QUIET COMPONENTS Widgets
+    HINTS /opt/homebrew/opt/qt@5/lib/cmake/Qt5 /usr/local/opt/qt@5/lib/cmake/Qt5)
+if(QT_FOUND)
+    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets PATHS "${QT_DIR}" NO_DEFAULT_PATH)
+    add_executable(lab2_ui src/ui.cpp)
+    target_link_libraries(lab2_ui PRIVATE lab_core Qt${QT_VERSION_MAJOR}::Widgets)
+else()
+    message(STATUS "Для графического окна lab2_ui установите Qt Widgets 5 или 6")
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(GTest 1.14 CONFIG QUIET)

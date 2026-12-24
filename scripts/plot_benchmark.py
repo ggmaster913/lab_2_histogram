@@ -17,6 +17,7 @@ methods = {
 }
 
 
+# Сравниваем три метода на одной шкале для трёх порядков входных данных.
 def plot(rows, column, title, unit, folder):
     fig, axes = plt.subplots(1, 3, figsize=(12, 4.6), sharey=True)
     fig.subplots_adjust(left=0.09, right=0.98, bottom=0.26, top=0.78, wspace=0.12)

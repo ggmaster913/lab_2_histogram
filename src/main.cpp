@@ -14,6 +14,7 @@ namespace {
 
 struct EndOfInput {};
 
+// Принимаем одно целое число в заданных пределах. При ошибке повторяем запрос.
 int ReadNumber(const std::string& prompt, int low, int high) {
     while (true) {
         std::cout << prompt;
@@ -31,6 +32,7 @@ int ReadNumber(const std::string& prompt, int low, int high) {
     }
 }
 
+// Считываем возраст и рост каждого человека и сохраняем в порядке ввода.
 People Manual() {
     int count = ReadNumber("Сколько человек (0–10000)? ", 0, 10000);
     People people;
@@ -43,6 +45,7 @@ People Manual() {
     return people;
 }
 
+// Запрашиваем размер списка, пределы возраста и зерно для повторения генерации.
 People ReadGeneration() {
     int count = ReadNumber("Сколько человек (0–200000)? ", 0, 200000);
     int first = ReadNumber("Минимальный возраст (0–120): ", 0, 120);
@@ -52,6 +55,7 @@ People ReadGeneration() {
     return Generate(count, first, last, seed);
 }
 
+// Задаём диапазон и одинаковый шаг для выбранного показателя.
 Settings ReadSettings(Metric metric) {
     Interval limits = Limits(metric);
     int first = ReadNumber("Нижняя граница: ", limits.first, limits.last);
@@ -60,6 +64,7 @@ Settings ReadSettings(Metric metric) {
     return {first, last, width, {}, metric};
 }
 
+// Читаем свои границы из одной строки и уточняем, включать ли последнюю точку.
 Settings ReadCustomSettings(Metric metric) {
     while (true) {
         std::cout << "Введите границы через пробел, например "
@@ -94,10 +99,12 @@ Settings ReadCustomSettings(Metric metric) {
     }
 }
 
+// Превращаем две включённые границы в короткую подпись, например «18–20».
 std::string Label(Interval group) {
     return std::to_string(group.first) + "–" + std::to_string(group.last);
 }
 
+// Показываем по 100 участников. В режиме пояснения выводим группу или причину пропуска.
 void ShowPeople(const People& people, const Settings& settings, bool explain) {
     if (people.is_empty()) std::cout << "Список пуст.\n";
     auto keys = MakeGroups(settings);
@@ -116,12 +123,14 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
     }
 }
 
+// Строим гистограмму, сверяем её с перебором и печатаем группы по возрастанию.
 void ShowHistogram(const People& people, const Settings& settings, Groups& groups) {
     int skipped = BuildHistogram(people, settings, groups);
     auto keys = MakeGroups(settings);
     Verify(groups, keys, ScanAll(people, settings), people.get_length(), skipped);
     int maximum = 0;
     for (Interval key : keys) maximum = std::max(maximum, groups.Get(key).count);
+    // Округляем вверх, чтобы даже самая длинная полоса занимала не больше 40 символов.
     int scale = std::max(1, (maximum + 39) / 40);
     std::cout << (settings.metric == Metric::Age ? "Возраст, лет" : "Рост, см")
               << " | 1 # = до " << scale << " чел.\n"
@@ -143,6 +152,7 @@ void ShowHistogram(const People& people, const Settings& settings, Groups& group
               << ". Проверка перебором пройдена.\n";
 }
 
+// Передаём выбранную реализацию словаря в одну и ту же функцию вывода.
 void ChooseDictionary(const People& people, const Settings& settings) {
     if (ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 1) {
         AvlGroups tree;
@@ -153,6 +163,7 @@ void ChooseDictionary(const People& people, const Settings& settings) {
     }
 }
 
+// Обрабатываем команды меню. Список участников и настройки сохраняются между командами.
 void Menu() {
     People people;
     Settings settings{18, 28, 3};
@@ -202,6 +213,7 @@ void Menu() {
 
 } // namespace
 
+// Без аргументов открываем меню. Ключи --benchmark и --series запускают замеры.
 int main(int argc, char* argv[]) {
     try {
         if (argc == 1) Menu();

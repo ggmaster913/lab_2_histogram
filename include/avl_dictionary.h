@@ -6,13 +6,15 @@
 #include <limits>
 #include <stdexcept>
 
+// Адаптер позволяет работать с деревом из ЛР 1 через общий интерфейс словаря.
 template<class Key, class Value>
 class AvlDictionary : public IDictionary<Key, Value> {
     struct Entry {
         Key key;
-        // Дерево выдаёт константную запись. Разрешаем менять только счётчик.
+        // Поле mutable позволяет обновлять статистику, сохраняя ключ на месте.
         mutable Value value{};
 
+        // Порядок узлов зависит только от ключей, поэтому изменение статистики безопасно.
         bool operator<(const Entry& other) const {
             return key < other.key;
         }
@@ -21,24 +23,29 @@ class AvlDictionary : public IDictionary<Key, Value> {
     AVLTree<Entry> tree;
 
 public:
+    // Каждый узел дерева хранит одну пару «ключ — значение».
     int GetCount() const override {
         return tree.get_count();
     }
 
+    // Узлы выделяются по одному. Верхний предел задаёт тип счётчика.
     int GetCapacity() const override {
         return std::numeric_limits<int>::max();
     }
 
+    // Ищем узел по ключу и даём доступ к его значению для изменения.
     Value* TryGet(const Key& key) override {
         const Entry* entry = tree.try_find(Entry{key});
         return entry ? &entry->value : nullptr;
     }
 
+    // Для чтения возвращаем адрес значения или nullptr, если ключа нет.
     const Value* TryGet(const Key& key) const override {
         const Entry* entry = tree.try_find(Entry{key});
         return entry ? &entry->value : nullptr;
     }
 
+    // Вставляем новый узел. Дерево само восстанавливает баланс и сообщает о повторах.
     void Add(const Key& key, const Value& value) override {
         if (GetCount() == GetCapacity()) {
             throw std::length_error("Достигнут предел числа узлов");
@@ -48,14 +55,17 @@ public:
         }
     }
 
+    // Поручаем дереву удалить узел по ключу и восстановить баланс.
     void Remove(const Key& key) override {
         tree.remove(Entry{key});
     }
 
+    // Освобождаем все узлы и оставляем пустой словарь.
     void Clear() override {
         tree.clear();
     }
 
+    // Проверяем порядок ключей, высоты и баланс дерева после изменений.
     bool IsBalanced() const {
         return tree.check_invariants();
     }

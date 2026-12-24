@@ -1,0 +1,116 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "ЛР 2: настроить проект",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "-S",
+                ".",
+                "-B",
+                "build",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+            ],
+            "problemMatcher": [],
+            "hide": true
+        },
+        {
+            "label": "ЛР 2: собрать интерфейс",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "build",
+                "--target",
+                "lab2_ui",
+                "--parallel"
+            ],
+            "problemMatcher": "$gcc",
+            "dependsOn": "ЛР 2: настроить проект",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "ЛР 2: собрать консоль",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "build",
+                "--target",
+                "lab2",
+                "--parallel"
+            ],
+            "problemMatcher": "$gcc",
+            "dependsOn": "ЛР 2: настроить проект"
+        },
+        {
+            "label": "ЛР 2: настроить тесты",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "-S",
+                ".",
+                "-B",
+                "build-tests",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DBUILD_TESTING=ON",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+            ],
+            "problemMatcher": [],
+            "hide": true
+        },
+        {
+            "label": "ЛР 2: собрать тесты",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "build-tests",
+                "--target",
+                "lab_tests",
+                "--parallel"
+            ],
+            "problemMatcher": "$gcc",
+            "dependsOn": "ЛР 2: настроить тесты"
+        },
+        {
+            "label": "ЛР 2: настроить бенчмарк",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "-S",
+                ".",
+                "-B",
+                "build-bench",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DBUILD_TESTING=OFF",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+            ],
+            "problemMatcher": [],
+            "hide": true
+        },
+        {
+            "label": "ЛР 2: собрать бенчмарк",
+            "type": "process",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "build-bench",
+                "--target",
+                "lab2",
+                "--parallel"
+            ],
+            "problemMatcher": "$gcc",
+            "dependsOn": "ЛР 2: настроить бенчмарк"
+        }
+    ],
+    "presentation": {
+        "reveal": "silent",
+        "showReuseMessage": false
+    }
+}

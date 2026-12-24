@@ -4,7 +4,10 @@ __pycache__/
 .DS_Store
 ~$*.docx
 /.idea/
-/.vscode/
+/.vscode/*
+!/.vscode/launch.json
+!/.vscode/tasks.json
+!/.vscode/settings.json
 /cmake-build-*/
 /output/
 /DEFENSE.md

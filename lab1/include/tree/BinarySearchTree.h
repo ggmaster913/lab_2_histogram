@@ -29,8 +29,9 @@ private:
         int height = 1;
         bool leftThread = false, rightThread = false;
         Node *left = nullptr, *right = nullptr, *parent = nullptr;
-        // Поиск и обычные обходы должны видеть только детей, иначе попадём в цикл.
+        // При обходе влево пропускаем нить к соседу, чтобы не попасть в цикл.
         Node *left_child() const { return leftThread ? nullptr : left; }
+        // Справа также возвращаем только настоящего ребёнка.
         Node *right_child() const { return rightThread ? nullptr : right; }
         // Создаёт лист с заданным родителем для вставки, копирования или чтения дерева.
         explicit Node(const T &v, Node *p = nullptr) : value(v), parent(p) {}
@@ -84,10 +85,12 @@ private:
             update(n);
             if constexpr (Balance::enabled) {
                 if (factor(n) > 1) {
+                    // При LR сначала поворачиваем левого ребёнка влево. Для LL достаточно правого поворота.
                     if (factor(n->left) < 0)
                         rotate(n->left, true); // LR
                     n = rotate(n, false);
                 } else if (factor(n) < -1) {
+                    // При RL сначала поворачиваем правого ребёнка вправо. Для RR достаточно левого поворота.
                     if (factor(n->right) > 0)
                         rotate(n->right, false); // RL
                     n = rotate(n, true);
@@ -229,7 +232,9 @@ public:
         auto n = lookup(x);
         return n ? &n->value : nullptr;
     }
+    // Проверяем наличие ключа по результату поиска узла.
     bool contains(const T &x) const override { return try_find(x) != nullptr; }
+    // Возвращаем ссылку на найденное значение или выбрасываем исключение.
     const T &find(const T &x) const {
         const T *value = try_find(x);
         if (!value)
@@ -546,9 +551,12 @@ public:
         return size == count && (!root || !root->parent) && (!is_threaded() || check_threads());
     }
 
+    // Сохраняем значения и форму дерева в строку по шаблону.
     std::string to_string(const std::string &pattern = "{К}(Л)[П]") const;
+    // Восстанавливаем дерево из строки с заданным правилом сравнения.
     static BinarySearchTreeBase from_string(const std::string &text,
                                             const std::string &pattern = "{К}(Л)[П]", Compare cmp = {});
+    // Выводим структуру дерева с ограничением на количество узлов.
     void print(std::ostream &out, int limit = 60) const;
 };
 

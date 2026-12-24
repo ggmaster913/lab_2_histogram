@@ -8,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
+// В каждом бакете храним цепочку пар «ключ — значение».
 template<class Key, class Value, class Hash = std::hash<Key>>
 class HashDictionary : public IDictionary<Key, Value> {
     struct Entry {
@@ -22,12 +23,14 @@ class HashDictionary : public IDictionary<Key, Value> {
     int count = 0;
     Hash hash;
 
+    // Получаем индекс от 0 до capacity − 1. Разные ключи могут дать один индекс.
     int BucketIndex(const Key& key, int capacity) const {
         return static_cast<std::size_t>(hash(key)) % capacity;
     }
 
+    // Переносим записи в новый массив и пересчитываем индексы под его размер.
     void Rehash(int newCapacity) {
-        // Модуль изменился, поэтому заново вычисляем номер бакета для каждой пары.
+        // Например, при переходе с 8 бакетов на 16 группа 21–23 переходит из бакета 3 в 11.
         DynamicArray<Bucket> newBuckets(newCapacity);
         for (const auto& bucket : buckets) {
             for (const Entry& entry : bucket) {
@@ -39,6 +42,7 @@ class HashDictionary : public IDictionary<Key, Value> {
     }
 
 public:
+    // Запоминаем начальное число бакетов, чтобы при сжатии не уйти ниже него.
     explicit HashDictionary(int initialCapacity = 8)
         : startCapacity(initialCapacity), buckets(initialCapacity) {
         if (initialCapacity < 1) {
@@ -46,14 +50,18 @@ public:
         }
     }
 
+    // Считаем все ключи, включая несколько записей в одном бакете.
     int GetCount() const override {
         return count;
     }
 
+    // Возвращаем длину массива бакетов, включая пустые бакеты.
     int GetCapacity() const override {
         return buckets.get_size();
     }
 
+    // Ищем в одной цепочке. Возвращаем адрес значения или nullptr, если ключа нет.
+    // После перестройки старый адрес использовать нельзя.
     Value* TryGet(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         for (Entry& entry : buckets[index]) {
@@ -64,6 +72,7 @@ public:
         return nullptr;
     }
 
+    // Вариант для чтения. Сверяем весь ключ, потому что индексы могут совпасть.
     const Value* TryGet(const Key& key) const override {
         int index = BucketIndex(key, GetCapacity());
         for (const Entry& entry : buckets[index]) {
@@ -74,13 +83,14 @@ public:
         return nullptr;
     }
 
+    // Добавляем пару в хвост цепочки. Повторный ключ считаем ошибкой.
     void Add(const Key& key, const Value& value) override {
         if (TryGet(key)) {
             throw std::invalid_argument("Ключ уже есть в словаре");
         }
         // Копируем пару до перестройки на случай, если value взято из этой таблицы.
         Entry entry{key, value};
-        // При загрузке больше половины растём раньше, если цепочка уже занята.
+        // Удваиваем массив перед заполнением или при коллизии, если загрузка уже больше половины.
         int capacity = GetCapacity();
         bool collision = buckets[BucketIndex(key, capacity)].GetLength() != 0;
         if (count + 1 == capacity || (collision && count > capacity / 2)) {
@@ -94,9 +104,11 @@ public:
         ++count;
     }
 
+    // Удаляем запись по ключу. При загрузке до четверти включительно пробуем сжать таблицу.
     void Remove(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         Bucket& bucket = buckets[index];
+        // Условие для RemoveFirst выбирает узел по ключу, сохраняя соседей по цепочке.
         bool removed = bucket.RemoveFirst([&](const Entry& entry) {
             return entry.key == key;
         });
@@ -107,6 +119,7 @@ public:
         }
     }
 
+    // Заменяем таблицу пустой исходного размера. Старые цепочки освободятся при выходе.
     void Clear() override {
         DynamicArray<Bucket> empty(startCapacity);
         buckets.swap(empty);

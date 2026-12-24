@@ -1,0 +1,54 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "ЛР 2 — Графический интерфейс",
+            "type": "lldb",
+            "request": "launch",
+            "noDebug": true,
+            "internalConsoleOptions": "neverOpen",
+            "preLaunchTask": "ЛР 2: собрать интерфейс",
+            "program": "${workspaceFolder}/build/lab2_ui",
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "ЛР 2 — Консоль",
+            "type": "lldb",
+            "request": "launch",
+            "noDebug": true,
+            "internalConsoleOptions": "neverOpen",
+            "preLaunchTask": "ЛР 2: собрать консоль",
+            "program": "${workspaceFolder}/build/lab2",
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "ЛР 2 — Тесты",
+            "type": "lldb",
+            "request": "launch",
+            "noDebug": true,
+            "internalConsoleOptions": "neverOpen",
+            "preLaunchTask": "ЛР 2: собрать тесты",
+            "program": "${workspaceFolder}/build-tests/lab_tests",
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "ЛР 2 — Бенчмарк",
+            "type": "lldb",
+            "request": "launch",
+            "noDebug": true,
+            "internalConsoleOptions": "neverOpen",
+            "preLaunchTask": "ЛР 2: собрать бенчмарк",
+            "program": "${workspaceFolder}/build-bench/lab2",
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated",
+            "args": [
+                "--series",
+                "build-bench/series.csv",
+                "build-bench/series.svg"
+            ]
+        }
+    ]
+}

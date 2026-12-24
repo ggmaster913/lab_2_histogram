@@ -1,0 +1,470 @@
+#include <QtCore/QSaveFile>
+#include <QtCore/QSignalBlocker>
+#include <QtWidgets/QStyle>
+#include <QtWidgets/QScrollBar>
+#include "benchmark.h"
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QWidget>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QBoxLayout>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTableWidget>
+#include <QtWidgets/QHeaderView>
+#include <QtWidgets/QDialog>
+#include <QtWidgets/QDialogButtonBox>
+#include <QtWidgets/QCheckBox>
+#include <QtWidgets/QFormLayout>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMessageBox>
+#include <QtWidgets/QPlainTextEdit>
+#include <QtWidgets/QFileDialog>
+#include <QtWidgets/QScrollArea>
+#include <QtGui/QPainter>
+#include <QtCore/QTemporaryDir>
+#include <algorithm>
+#include <sstream>
+
+namespace {
+
+// В таблице и под столбцами показываем обе включённые границы.
+QString label(Interval group) {
+    return QString("%1–%2").arg(group.first).arg(group.last);
+}
+
+// Поле целого числа сразу ограничивает допустимый диапазон ввода.
+QSpinBox* number(int low, int high, int value) {
+    auto* box = new QSpinBox;
+    box->setRange(low, high);
+    box->setValue(value);
+    box->setKeyboardTracking(false);
+    return box;
+}
+
+// График читает готовые частоты из строк таблицы. Второго алгоритма подсчёта здесь нет.
+class HistogramPlot : public QWidget {
+    QTableWidget* table;
+public:
+    // Ширина растёт вместе с числом групп, чтобы подписи не накладывались.
+    explicit HistogramPlot(QTableWidget* rows) : table(rows) {
+        setMinimumHeight(164);
+    }
+
+    // Переводим частоту в высоту столбца и выделяем выбранную в таблице группу.
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const int n = table->rowCount();
+        if (!n) return;
+        int peak = 1;
+        for (int i = 0; i < n; ++i)
+            peak = std::max(peak, table->item(i, 1)->text().toInt());
+        int ticks = std::min(4, peak);
+        int step = (peak + ticks - 1) / ticks;
+        const double bottom = height() - 32;
+        const double scale = (bottom - 26) / (ticks * step);
+        const double span = (width() - 68.0) / n;
+        for (int i = 0; i <= ticks; ++i) {
+            double y = bottom - step * i * scale;
+            p.setPen(QColor("#637783"));
+            p.drawText(QRectF(0, y - 10, 44, 20), Qt::AlignRight | Qt::AlignVCenter, QString::number(step * i));
+            p.setPen(QColor("#dee7ec"));
+            p.drawLine(QPointF(52, y), QPointF(width()-8, y));
+        }
+        for (int i = 0; i < n; ++i) {
+            int count = table->item(i, 1)->text().toInt();
+            double x = 54 + i * span, h = count * scale;
+            bool selected = table->currentRow() == i;
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(selected ? "#155d58" : "#1a9e91"));
+            if (count) p.drawRoundedRect(QRectF(x + 2, bottom - h, span - 4, h), 3, 3);
+            p.setPen(QColor("#19384b"));
+            p.drawText(QRectF(x, bottom - h - 23, span, 22), Qt::AlignCenter, QString::number(count));
+            p.drawText(QRectF(x, bottom + 5, span, 22), Qt::AlignCenter, table->item(i, 0)->text());
+        }
+    }
+};
+
+class Window : public QWidget {
+    People people;
+    QComboBox *metric = new QComboBox, *method = new QComboBox, *mode = new QComboBox;
+    QSpinBox *low = number(0,120,18), *high = number(0,120,28), *widthBox = number(1,121,3);
+    QLineEdit* bounds = new QLineEdit("18 21 27 28");
+    QCheckBox* includeLast = new QCheckBox("Включить последнюю границу");
+    QWidget *regular = new QWidget, *custom = new QWidget;
+    QLabel *caption = new QLabel, *summary = new QLabel, *status = new QLabel;
+    QTableWidget* rows = new QTableWidget;
+    HistogramPlot* plot = new HistogramPlot(rows);
+    QScrollArea* scroll = new QScrollArea;
+
+    // Собираем настройки для общего алгоритма гистограммы.
+    Settings settings() const {
+        Metric m = metric->currentIndex() == 0 ? Metric::Age : Metric::Height;
+        if (mode->currentIndex() == 0)
+            return {low->value(), high->value(), widthBox->value(), {}, m};
+        DynamicArray<int> values;
+        for (const auto& token : bounds->text().simplified().split(' ', Qt::SkipEmptyParts)) {
+            bool ok;
+            int value = token.toInt(&ok);
+            if (!ok) throw std::invalid_argument("Введите целые границы через пробел");
+            values.append(value);
+        }
+        return CustomSettings(values, includeLast->isChecked(), m);
+    }
+
+    // Строим и проверяем гистограмму так же, как в консоли. При ошибке убираем старые цифры.
+    bool refresh() {
+        try {
+            auto cfg = settings();
+            const bool hash = method->currentIndex() == 0;
+            HashGroups table;
+            AvlGroups tree;
+            Groups& groups = hash ? static_cast<Groups&>(table) : static_cast<Groups&>(tree);
+            int skipped = BuildHistogram(people, cfg, groups);
+            auto keys = MakeGroups(cfg);
+            Verify(groups, keys, ScanAll(people, cfg), people.get_length(), skipped);
+            rows->setRowCount(0);
+            rows->setRowCount(keys.get_size());
+            rows->setColumnHidden(6, !hash);
+            for (int i = 0; i < keys.get_size(); ++i) {
+                const auto& s = groups.Get(keys[i]);
+                QStringList cells{label(keys[i]), QString::number(s.count), QString::number(s.sum),
+                    s.count ? QString::number(s.minimum) : "—", s.count ? QString::number(s.maximum) : "—",
+                    s.count ? QString::number(s.Average(), 'f', 2).replace('.', ',') : "—"};
+                if (hash) cells << QString::number(IntervalHash{}(keys[i]) % table.GetCapacity());
+                for (int j = 0; j < cells.size(); ++j) {
+                    auto* item = new QTableWidgetItem(cells[j]);
+                    item->setTextAlignment(Qt::AlignCenter);
+                    rows->setItem(i, j, item);
+                }
+            }
+            caption->setText(metric->currentIndex() ? "Распределение по росту, см" : "Распределение по возрасту, лет");
+            summary->setText(QString("Участников  %1      Учтено  %2      Вне диапазона  %3      Групп  %4")
+                .arg(people.get_length()).arg(people.get_length()-skipped).arg(skipped).arg(keys.get_size()));
+            status->setText(hash ? QString("Проверено перебором   ·   Бакетов  %1").arg(table.GetCapacity())
+                                 : "Проверено перебором   ·   АВЛ-дерево");
+            plot->setMinimumWidth(70 + keys.get_size() * 78);
+            scroll->horizontalScrollBar()->setValue(0);
+            plot->update();
+            return true;
+        } catch (const std::exception& error) {
+            rows->setRowCount(0);
+            plot->update();
+            caption->setText("Проверьте параметры");
+            summary->setText(QString::fromUtf8(error.what()));
+            status->clear();
+            return false;
+        }
+    }
+
+    // При смене показателя сохраняем людей и предлагаем подходящие единицы и шаг.
+    void resetRange() {
+        // Перестраиваем один раз, когда все параметры уже согласованы.
+        QSignalBlocker a(low), b(high), c(widthBox), d(includeLast);
+        bool age = metric->currentIndex() == 0;
+        const auto limits = Limits(age ? Metric::Age : Metric::Height);
+        for (auto* box : {low, high}) box->setRange(limits.first, limits.last);
+        widthBox->setMaximum(limits.last-limits.first+1);
+        low->setValue(age ? 18 : 140);
+        high->setValue(age ? 28 : 210);
+        widthBox->setValue(age ? 3 : 10);
+        bounds->setText(age ? "18 21 27 28" : "140 160 185 210");
+        includeLast->setChecked(true);
+    }
+
+    // В примере возраст 31 выходит за диапазон, а две группы попадают в бакет 3.
+    void demo() {
+        const Participant data[] = {{18,165},{20,172},{20,180},{21,170},{26,190},{27,177},{31,182}};
+        people = People(data, 7);
+        metric->setCurrentIndex(0);
+        method->setCurrentIndex(0);
+        mode->setCurrentIndex(0);
+        resetRange();
+        refresh();
+    }
+
+    // Каждая строка задаёт возраст и рост. При ошибке оставляем исходные данные целыми.
+    void editPeople() {
+        QDialog dialog(this);
+        dialog.setWindowTitle("Участники");
+        dialog.resize(440, 440);
+        auto* layout = new QVBoxLayout(&dialog);
+        layout->addWidget(new QLabel("Возраст и рост в см через пробел, по человеку в строке."));
+        auto* editor = new QPlainTextEdit;
+        QString input;
+        for (int i = 0; i < people.get_length(); ++i) {
+            const auto& p = people.get(i);
+            input += QString("%1 %2\n").arg(p.age).arg(p.height);
+        }
+        editor->setPlainText(input);
+        editor->setPlaceholderText("18 165\n20 172");
+        layout->addWidget(editor);
+        if (people.get_length() > 10000) {
+            editor->setReadOnly(true);
+            editor->setToolTip("Для ручного ввода нового списка нажмите «Очистить»");
+        }
+        auto* error = new QLabel;
+        error->setStyleSheet("color:#b44720");
+        layout->addWidget(error);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        buttons->button(QDialogButtonBox::Ok)->setText("Применить");
+        buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
+        auto* clear = buttons->addButton("Очистить", QDialogButtonBox::ResetRole);
+        if (editor->isReadOnly()) {
+            error->setText("Большой список доступен для просмотра. Для ввода нажмите «Очистить».");
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+        }
+        connect(clear, &QPushButton::clicked, &dialog, [&] {
+            editor->setReadOnly(false);
+            editor->clear();
+            error->clear();
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+        });
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            People changed;
+            int line = 0;
+            for (const auto& row : editor->toPlainText().split('\n')) {
+                ++line;
+                if (row.trimmed().isEmpty()) continue;
+                std::istringstream stream(row.toStdString());
+                Participant p;
+                char extra;
+                if (!(stream >> p.age >> p.height) || stream >> extra ||
+                    p.age < 0 || p.age > 120 || p.height < 1 || p.height > 300) {
+                    error->setText(QString("Строка %1. Нужны возраст 0–120 и рост 1–300.").arg(line));
+                    return;
+                }
+                if (changed.get_length() >= 10000) {
+                    error->setText("Вручную можно ввести до 10 000 человек.");
+                    return;
+                }
+                changed.append(p);
+            }
+            people = changed;
+            dialog.accept();
+        });
+        layout->addWidget(buttons);
+        if (dialog.exec()) refresh();
+    }
+
+    // Запрашиваем параметры и передаём их генератору из histogram.cpp.
+    void generate() {
+        QDialog dialog(this);
+        dialog.setWindowTitle("Генерация участников");
+        auto* form = new QFormLayout(&dialog);
+        auto *count = number(0,200000,1000), *first = number(0,120,0);
+        auto *last = number(0,120,100), *seed = number(0,1000000000,42);
+        form->addRow("Число участников", count);
+        form->addRow("Возраст от", first);
+        form->addRow("Возраст до", last);
+        form->addRow("Зерно генератора", seed);
+        form->addRow(new QLabel("Рост от 140 до 210 см"));
+        connect(first, qOverload<int>(&QSpinBox::valueChanged), last, &QSpinBox::setMinimum);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        buttons->button(QDialogButtonBox::Ok)->setText("Создать");
+        buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        form->addRow(buttons);
+        if (!dialog.exec()) return;
+        people = Generate(count->value(), first->value(), last->value(), seed->value());
+        mode->setCurrentIndex(0);
+        resetRange();
+        if (!metric->currentIndex()) {
+            QSignalBlocker a(low), b(high), c(widthBox);
+            low->setValue(first->value());
+            high->setValue(last->value());
+            widthBox->setValue(std::max(1,(last->value()-first->value()+10)/10));
+        }
+        refresh();
+    }
+
+    // Сравниваем словари на текущих данных и предлагаем сохранить исходные замеры.
+    void compare() {
+        if (!refresh()) return;
+        try {
+            QTemporaryDir temp;
+            if (!temp.isValid()) throw std::runtime_error("Не удалось создать временную папку");
+            QString path = temp.filePath("results.csv");
+            Sample sample = CompareCurrent(people, settings(), path.toStdString());
+            QMessageBox box(this);
+            box.setWindowTitle("Сравнение словарей");
+            box.setText("Медианы трёх запусков, мкс");
+            box.setInformativeText(QString("<table cellpadding='6'><tr><th>Метод</th><th>Построение</th>"
+                "<th>100 000 запросов</th></tr><tr><td>АВЛ-дерево</td><td>%1</td><td>%2</td></tr>"
+                "<tr><td>Хеш-таблица</td><td>%3</td><td>%4</td></tr></table>")
+                .arg(sample.avl.buildUs,0,'f',2).arg(sample.avl.lookupUs,0,'f',2)
+                .arg(sample.hash.buildUs,0,'f',2).arg(sample.hash.lookupUs,0,'f',2));
+            auto* save = box.addButton("Сохранить CSV", QMessageBox::ActionRole);
+            box.addButton("Закрыть", QMessageBox::RejectRole);
+            box.exec();
+            if (box.clickedButton() != save) return;
+            QString dest = QFileDialog::getSaveFileName(this, "Сохранить замеры", "results.csv", "CSV (*.csv)");
+            if (dest.isEmpty()) return;
+            QFile src(path);
+            QSaveFile out(dest);
+            if (!src.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly) ||
+                out.write(src.readAll()) != src.size() || !out.commit())
+                throw std::runtime_error("Не удалось записать CSV");
+        } catch (const std::exception& e) {
+            QMessageBox::warning(this, "Ошибка замера", QString::fromUtf8(e.what()));
+        }
+    }
+
+public:
+    // Собираем окно и связываем кнопки с обработчиками. Сразу показываем контрольный пример.
+    Window() {
+        setWindowTitle("ЛР 2  ·  Гистограмма");
+        resize(1060, 700);
+        setStyleSheet(R"(
+            QWidget { color:#1c3445; font-size:14px; }
+            QWidget#panel { background:white; border:1px solid #dce5ea; border-radius:12px; }
+            QLabel#heading { font-size:25px; font-weight:700; }
+            QLabel#title { font-size:18px; font-weight:600; }
+            QLabel#muted { color:#536c7b; font-size:13px; }
+            QLabel#ok { color:#087668; font-size:13px; font-weight:600; }
+            QComboBox, QSpinBox, QLineEdit, QPlainTextEdit { background:white; border:1px solid #c9d6de;
+                padding:6px; min-height:21px; border-radius:6px; }
+            QComboBox:focus, QSpinBox:focus, QLineEdit:focus { border-color:#0b8279; }
+            QPushButton { border:1px solid #ccd9df; background:white; border-radius:7px;
+                padding:9px 14px; font-weight:500; }
+            QPushButton:hover { background:#eef7f5; border-color:#569b91; }
+            QPushButton#primary { color:white; background:#087a70; border-color:#087a70; font-weight:600; }
+            QPushButton#primary:hover { background:#09635c; }
+            QPushButton:pressed { background:#c8e8e3; }
+            QTableWidget { border:none; selection-background-color:#d5efea; selection-color:#164944;
+                background:white; alternate-background-color:#f5f8fa; }
+            QHeaderView::section { background:#eaf1f4; padding:7px 2px; border:0; font-weight:600; font-size:13px; }
+            QScrollArea, QScrollArea > QWidget > QWidget { background:white; border:none; }
+        )");
+        auto* root = new QVBoxLayout(this);
+        root->setContentsMargins(22,18,22,20);
+        root->setSpacing(16);
+        auto* top = new QHBoxLayout;
+        auto* heading = new QLabel("Гистограмма участников");
+        heading->setObjectName("heading");
+        top->addWidget(heading);
+        top->addStretch();
+        auto* example = new QPushButton("Пример");
+        auto* edit = new QPushButton("Список и ввод");
+        auto* random = new QPushButton("Сгенерировать");
+        for (auto* b : {example,edit,random}) top->addWidget(b);
+        root->addLayout(top);
+
+        auto* body = new QHBoxLayout;
+        root->addLayout(body,1);
+        body->setSpacing(16);
+        auto* left = new QWidget;
+        left->setObjectName("panel");
+        left->setFixedWidth(262);
+        body->addWidget(left);
+        auto* form = new QVBoxLayout(left);
+        form->setContentsMargins(18,18,18,18);
+        form->setSpacing(10);
+        auto* title = new QLabel("Параметры");
+        title->setObjectName("title");
+        form->addWidget(title);
+        metric->addItems({"Возраст, лет", "Рост, см"});
+        method->addItems({"Хеш-таблица", "АВЛ-дерево"});
+        mode->addItems({"Равный шаг", "Свои границы"});
+        form->addWidget(new QLabel("Показатель"));
+        form->addWidget(metric);
+        form->addWidget(new QLabel("Словарь"));
+        form->addWidget(method);
+        form->addWidget(new QLabel("Интервалы"));
+        form->addWidget(mode);
+        auto* grid = new QGridLayout(regular);
+        grid->setContentsMargins(0,0,0,0);
+        grid->addWidget(new QLabel("От"),0,0);
+        grid->addWidget(new QLabel("До"),0,1);
+        grid->addWidget(new QLabel("Шаг"),0,2);
+        grid->addWidget(low,1,0);
+        grid->addWidget(high,1,1);
+        grid->addWidget(widthBox,1,2);
+        auto* fields = new QVBoxLayout(custom);
+        fields->setContentsMargins(0,0,0,0);
+        fields->addWidget(new QLabel("Границы через пробел"));
+        fields->addWidget(bounds);
+        fields->addWidget(includeLast);
+        form->addWidget(regular);
+        form->addWidget(custom);
+        custom->hide();
+        form->addStretch();
+        auto* apply = new QPushButton("Построить");
+        apply->setObjectName("primary");
+        apply->setDefault(true);
+        auto* compareButton = new QPushButton("Сравнить словари");
+        form->addWidget(apply);
+        form->addWidget(compareButton);
+        auto* right = new QWidget;
+        right->setObjectName("panel");
+        body->addWidget(right,1);
+        auto* result = new QVBoxLayout(right);
+        result->setContentsMargins(20,18,20,16);
+        result->setSpacing(10);
+        caption->setObjectName("title");
+        summary->setObjectName("muted");
+        status->setObjectName("ok");
+        result->addWidget(caption);
+        result->addWidget(summary);
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(plot);
+        scroll->setMinimumHeight(190);
+        result->addWidget(scroll,3);
+        rows->setColumnCount(7);
+        rows->setHorizontalHeaderLabels({"Группа", "Человек", "Сумма", "Мин.", "Макс.", "Среднее", "Бакет"});
+        rows->verticalHeader()->hide();
+        rows->verticalHeader()->setDefaultSectionSize(33);
+        rows->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        rows->setMinimumSize(586,160);
+        rows->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        rows->setSelectionBehavior(QAbstractItemView::SelectRows);
+        rows->setSelectionMode(QAbstractItemView::SingleSelection);
+        rows->setShowGrid(false);
+        rows->setAlternatingRowColors(true);
+        result->addWidget(rows,2);
+        result->addWidget(status);
+        connect(example,&QPushButton::clicked,this,&Window::demo);
+        connect(edit,&QPushButton::clicked,this,&Window::editPeople);
+        connect(random,&QPushButton::clicked,this,&Window::generate);
+        connect(apply,&QPushButton::clicked,this,&Window::refresh);
+        connect(compareButton,&QPushButton::clicked,this,&Window::compare);
+        connect(method,qOverload<int>(&QComboBox::currentIndexChanged),this,&Window::refresh);
+        connect(metric,qOverload<int>(&QComboBox::currentIndexChanged),this,[this] {
+            resetRange();
+            refresh();
+        });
+        connect(mode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index) {
+            regular->setVisible(index == 0);
+            custom->setVisible(index == 1);
+            refresh();
+        });
+        for (auto* box : {low,high,widthBox})
+            connect(box,qOverload<int>(&QSpinBox::valueChanged),this,&Window::refresh);
+        connect(bounds,&QLineEdit::editingFinished,this,&Window::refresh);
+        connect(includeLast,&QCheckBox::toggled,this,&Window::refresh);
+        connect(rows,&QTableWidget::currentCellChanged,this,[this](int row) {
+            if (row < 0 || !rows->rowCount()) return;
+            int x = 54 + (row + 0.5) * (plot->width()-68) / rows->rowCount();
+            scroll->ensureVisible(x, 60);
+            plot->update();
+        });
+        demo();
+    }
+};
+
+} // namespace
+
+// Запускаем цикл обработки событий Qt.
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    app.setStyle("Fusion");
+    QPalette colors = app.style()->standardPalette();
+    colors.setColor(QPalette::Window, QColor("#f1f5f7"));
+    app.setPalette(colors);
+    Window window;
+    window.show();
+    return app.exec();
+}

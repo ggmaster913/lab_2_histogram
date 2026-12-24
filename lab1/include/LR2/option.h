@@ -7,11 +7,15 @@ template <class T>
 class Option {
 
 public:
+    // Обозначаем отсутствие результата, например при выходе за границы.
     Option() : has_value_(false), value_() {}
+    // Храним копию найденного значения.
     Option(const T& val) : has_value_(true), value_(val) {}
 
-    bool has_value() const { return has_value_; } // проверяет, есть ли значение
+    // Проверяем наличие значения перед вызовом get_value.
+    bool has_value() const { return has_value_; }
 
+    // Возвращаем сохранённое значение. Для пустого результата выбрасываем исключение.
     const T& get_value() const {
         if (!has_value_)
             throw std::runtime_error("Option value is required");

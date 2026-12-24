@@ -15,4 +15,5 @@ struct Sample {
     Timing hash;
 };
 
+// Записываем в один SVG две диаграммы времени построения и поиска.
 void SaveChart(const std::string& path, const DynamicArray<Sample>& medians);

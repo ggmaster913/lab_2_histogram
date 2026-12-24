@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 
+// Строим по медианам две диаграммы с отдельными шкалами для построения и поиска.
 void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
     std::ofstream svg;
     svg.exceptions(std::ios::badbit | std::ios::failbit);
@@ -20,6 +21,7 @@ void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
     // По одной паре столбцов на каждый размер выборки, шкала начинается с нуля.
     for (bool build : {true, false}) {
         int left = build ? 38 : 551;
+        // Выбираем время для текущей диаграммы в микросекундах.
         auto value = [&](Timing t) { return build ? t.buildUs : t.lookupUs; };
         double peak = 1;
         for (auto row : medians) peak = std::max({peak, value(row.avl), value(row.hash)});
@@ -33,6 +35,7 @@ void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
         }
         int x = left + 106;
         for (auto row : medians) {
+            // Переводим время в высоту столбца и сохраняем точное значение во всплывающей подсказке.
             auto bar = [&](int start, double us, const char* color) {
                 double height = us * 240 / peak;
                 svg << std::fixed << std::setprecision(3)

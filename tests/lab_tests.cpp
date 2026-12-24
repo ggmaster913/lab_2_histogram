@@ -6,6 +6,7 @@
 
 #include <type_traits>
 
+// Создаём участников одинакового роста, чтобы в тесте задать только возраст.
 People Ages(std::initializer_list<int> ages) {
     People people;
     for (int age : ages) people.append({age, 170});
@@ -15,10 +16,12 @@ People Ages(std::initializer_list<int> ages) {
 using Tree = AvlDictionary<Interval, int>;
 using Table = HashDictionary<Interval, int, IntervalHash>;
 
+// Проверяем при компиляции, что обе реализации наследуют абстрактный словарь.
 static_assert(std::is_abstract_v<IDictionary<Interval, int>>);
 static_assert(std::is_base_of_v<IDictionary<Interval, int>, Tree>);
 static_assert(std::is_base_of_v<IDictionary<Interval, int>, Table>);
 
+// Обе границы входят в диапазон. Последняя группа может оказаться короче шага.
 TEST(Groups, IncludesBothEndsAndShortensLastGroup) {
     const DynamicArray<Interval> expected{{18, 20}, {21, 23}, {24, 26}, {27, 28}};
     EXPECT_EQ(MakeGroups({18, 28, 3}), expected);
@@ -26,6 +29,7 @@ TEST(Groups, IncludesBothEndsAndShortensLastGroup) {
     EXPECT_EQ(MakeGroups({20, 20, 5}), (DynamicArray<Interval>{{20, 20}}));
 }
 
+// Отклоняем перевёрнутый диапазон, недопустимый возраст и неположительный шаг.
 TEST(Groups, RejectsInvalidSettings) {
     EXPECT_THROW(MakeGroups({20, 18, 1}), std::invalid_argument);
     EXPECT_THROW(MakeGroups({18, 30, 0}), std::invalid_argument);
@@ -34,6 +38,7 @@ TEST(Groups, RejectsInvalidSettings) {
     EXPECT_THROW(MakeGroups({0, 121, 1}), std::invalid_argument);
 }
 
+// Проверяем частоты 3, 1, 1, 1 и один пропуск на семи возрастах из примера.
 void CheckDemo(Groups& counts) {
     People ages = Ages({18, 20, 20, 21, 26, 27, 31});
 
@@ -45,6 +50,7 @@ void CheckDemo(Groups& counts) {
     EXPECT_EQ(counts.Get({27, 28}).count, 1);
 }
 
+// Передаём дерево и таблицу в одну проверку через ссылку на общий словарь.
 TEST(HistogramTest, DemoThroughAbstractDictionary) {
     AvlGroups tree;
     HashGroups table;
@@ -52,6 +58,7 @@ TEST(HistogramTest, DemoThroughAbstractDictionary) {
     CheckDemo(table);
 }
 
+// Повторное построение убирает старые ключи и создаёт новые группы даже без людей.
 TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
     HashGroups table;
     CheckDemo(table);
@@ -63,6 +70,7 @@ TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
     EXPECT_FALSE(table.ContainsKey({18, 20}));
 }
 
+// Проверяем пропуски с обеих сторон диапазона и пустую группу посередине.
 TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
     People ages = Ages({17, 18, 20, 24, 25});
     AvlGroups tree;
@@ -72,6 +80,7 @@ TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
     EXPECT_EQ(tree.Get({24, 24}).count, 1);
 }
 
+// При шаге 1 все участники одного возраста должны попасть в одну группу.
 TEST(HistogramTest, UnitWidthAndIdenticalAges) {
     const auto ages = Generate(30, 20, 20, 42);
     HashGroups table;
@@ -81,6 +90,7 @@ TEST(HistogramTest, UnitWidthAndIdenticalAges) {
     EXPECT_EQ(table.Get({21, 21}).count, 0);
 }
 
+// Для нескольких значений шага сверяем оба словаря с независимым перебором.
 TEST(HistogramTest, CountsAgreeWithIndependentScan) {
     const auto ages = Generate(1500, 0, 120, 42);
     AvlGroups tree;
@@ -101,12 +111,14 @@ TEST(HistogramTest, CountsAgreeWithIndependentScan) {
     }
 }
 
+// При одинаковом зерне список повторяется. Ошибочные параметры должны отклоняться.
 TEST(Generation, FixedSeedAndWrongParameters) {
     EXPECT_EQ(Generate(100, 0, 120, 31), Generate(100, 0, 120, 31));
     EXPECT_THROW(Generate(10, 30, 18, 1), std::invalid_argument);
     EXPECT_THROW(Generate(-1, 0, 120, 1), std::invalid_argument);
 }
 
+// Проверяем поиск, обновление по ссылке, удаление, очистку и обработку ошибок.
 void CheckDictionary(IDictionary<Interval, int>& counts) {
     const Interval group{18, 20};
     EXPECT_FALSE(counts.ContainsKey(group));
@@ -125,6 +137,7 @@ void CheckDictionary(IDictionary<Interval, int>& counts) {
     EXPECT_EQ(counts.GetCount(), 0);
 }
 
+// Дерево и хеш-таблица должны одинаково выполнять операции словаря.
 TEST(Dictionary, SameContractForBothImplementations) {
     Tree tree;
     Table table;
@@ -132,6 +145,7 @@ TEST(Dictionary, SameContractForBothImplementations) {
     CheckDictionary(table);
 }
 
+// Вставляем ключи по порядку и проверяем, что дерево сохраняет баланс и после удалений.
 TEST(Avl, KeepsBalanceAfterOrderedInsertsAndRemovals) {
     Tree tree;
     for (int age = 0; age <= 120; ++age) {
@@ -148,11 +162,13 @@ TEST(Avl, KeepsBalanceAfterOrderedInsertsAndRemovals) {
 }
 
 struct ConstantHash {
+    // Намеренно отправляем все интервалы в бакет 1 для проверки длинной цепочки.
     int operator()(const Interval&) const {
         return 1;
     }
 };
 
+// Удаляем средний узел цепочки и проверяем доступ к обоим соседям.
 TEST(Hash, ThreeDifferentGroupsInOneBucket) {
     HashDictionary<Interval, int, ConstantHash> table;
     table.Add({0, 4}, 3);
@@ -164,6 +180,7 @@ TEST(Hash, ThreeDifferentGroupsInOneBucket) {
     EXPECT_EQ(table.Get({10, 14}), 2);
 }
 
+// После расширения и сжатия проверяем все оставшиеся ключи и значения.
 TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
     Table table;
     EXPECT_EQ(table.GetCapacity(), 8);
@@ -184,6 +201,7 @@ TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
     }
 }
 
+// Меняем правило включения последней границы и сверяем последний интервал.
 TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
     auto inclusive = CustomSettings({18, 21, 27, 28}, true);
     auto exclusive = CustomSettings({18, 21, 27, 28}, false);
@@ -192,6 +210,7 @@ TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
     EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (DynamicArray<Interval>{{0, 120}}));
 }
 
+// Отклоняем неполные, повторяющиеся, убывающие и выходящие за пределы границы.
 TEST(Groups, RejectsInvalidCustomBoundaries) {
     EXPECT_THROW(CustomSettings({}, false), std::invalid_argument);
     EXPECT_THROW(CustomSettings({18}, true), std::invalid_argument);
@@ -202,6 +221,7 @@ TEST(Groups, RejectsInvalidCustomBoundaries) {
     EXPECT_THROW(CustomSettings({18, 122}, false), std::invalid_argument);
 }
 
+// Сверяем статистику групп разной ширины с перебором для каждого словаря.
 TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     People ages = Ages({17, 18, 20, 20, 21, 26, 27, 28, 31});
     AvlGroups tree;
@@ -221,9 +241,11 @@ TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     }
 }
 
+// Отличаем существующую пару с нулевым значением от отсутствующего ключа.
 TEST(Dictionary, TryGetDistinguishesMissingFromZero) {
     Tree tree;
     Table table;
+    // Проверяем чтение и изменение значения через две версии TryGet.
     auto check = [](IDictionary<Interval, int>& dict) {
         const auto& readOnly = dict;
         EXPECT_EQ(readOnly.TryGet({1, 2}), nullptr);
@@ -241,6 +263,7 @@ TEST(Dictionary, TryGetDistinguishesMissingFromZero) {
     check(table);
 }
 
+// После удаления корня с двумя детьми проверяем баланс и сохранность остальных записей.
 TEST(Avl, RemovingRootWithTwoChildrenKeepsAllOtherCounts) {
     Tree tree;
     for (int age : {4, 2, 6, 1, 3, 5, 7}) tree.Add({age, age}, age + 10);
@@ -251,6 +274,7 @@ TEST(Avl, RemovingRootWithTwoChildrenKeepsAllOtherCounts) {
     for (int age : {1, 2, 3, 5, 6, 7}) EXPECT_EQ(tree.Get({age, age}), age + 10);
 }
 
+// После расширения, сжатия и очистки таблица должна помнить начальные три бакета.
 TEST(Hash, CustomCapacitySurvivesRebuildAndClear) {
     EXPECT_THROW(Table(0), std::invalid_argument);
     EXPECT_THROW(Table(-1), std::invalid_argument);
@@ -269,6 +293,7 @@ TEST(Hash, CustomCapacitySurvivesRebuildAndClear) {
     EXPECT_EQ(table.GetCount(), 0);
 }
 
+// Проверяем объединение статистики и запрет вычисления среднего у пустой группы.
 TEST(StatsTest, EmptyAndMergedGroups) {
     Stats stats;
     EXPECT_THROW(stats.Average(), std::domain_error);
@@ -279,6 +304,7 @@ TEST(StatsTest, EmptyAndMergedGroups) {
     EXPECT_DOUBLE_EQ(stats.Average(), 58.0 / 3);
 }
 
+// На одних людях проверяем группировку по возрасту и росту с учётом пропусков.
 TEST(Histogram, AgeHeightAndOutside) {
     const Participant input[] = {{18, 150}, {20, 175}, {20, 160}, {31, 180}};
     People people(input, 4);
@@ -296,6 +322,7 @@ TEST(Histogram, AgeHeightAndOutside) {
     EXPECT_THROW(CustomSettings({50,301}, true, Metric::Height), std::invalid_argument);
 }
 
+// Сверяем результаты на сгенерированных данных с контрольным подсчётом.
 TEST(Histogram, RandomAgainstScan) {
     AvlGroups tree;
     HashGroups table;
@@ -316,6 +343,7 @@ TEST(Histogram, RandomAgainstScan) {
     }
 }
 
+// Подставляем неверные пропуски, сумму и число групп, чтобы проверить саму функцию Verify.
 TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
     auto people = Ages({18,20,25});
     Settings settings{18,20,3};
@@ -330,6 +358,7 @@ TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
     EXPECT_THROW(Verify(tree, keys, expected, 3, skipped), std::logic_error);
 }
 
+// На реальных интервалах проверяем коллизию при 8 бакетах и её исчезновение при 16.
 TEST(Dictionary, Hash) {
     IntervalHash hash;
     EXPECT_GT(hash({0,0}), 0u);
@@ -349,9 +378,11 @@ TEST(Dictionary, Hash) {
 }
 
 struct Identity {
+    // Используем ключ как хеш, чтобы заранее знать индекс бакета.
     int operator()(int value) const { return value; }
 };
 
+// При коллизии после половины загрузки таблица должна вырасти и сохранить вставляемую копию.
 TEST(Dictionary, EarlyRehash) {
     HashDictionary<int,int,Identity> table;
     for (int i = 0; i < 5; ++i) table.Add(i, 10 + i);
@@ -368,6 +399,7 @@ TEST(Dictionary, EarlyRehash) {
     for (int i = 0; i < 4; ++i) EXPECT_EQ(table.Get(i), i + 10);
 }
 
+// Проверяем рост и сжатие, когда все ключи лежат в одной цепочке.
 TEST(Dictionary, CollisionGrowthShrink) {
     HashDictionary<Interval,int,ConstantHash> table;
     for (int i = 0; i < 5; ++i) table.Add({i,i}, i);
@@ -383,6 +415,7 @@ TEST(Dictionary, CollisionGrowthShrink) {
     EXPECT_THROW(table.Get({77,77}), std::out_of_range);
 }
 
+// Проверяем рост массива, резерв памяти, независимость копии и повторное заполнение.
 TEST(Containers, DynamicArrayGrowthAndCopy) {
     DynamicArray<int> values{7, 11};
     values.append(values[0]); // Копирование из самого массива при его расширении.
@@ -401,9 +434,11 @@ TEST(Containers, DynamicArrayGrowthAndCopy) {
     EXPECT_EQ(values.get(0), 42);
 }
 
+// После удаления головы, хвоста и последнего узла проверяем состояние списка.
 TEST(Containers, LinkedListRemovesHeadTailAndLastNode) {
     const int keys[] = {1, 9, 17};
     LinkedList<int> chain(keys, 3);
+    // Удаляем первое совпадение с заданным ключом.
     auto remove = [&](int key) {
         return chain.RemoveFirst([&](int item) { return item == key; });
     };
@@ -421,6 +456,7 @@ TEST(Containers, LinkedListRemovesHeadTailAndLastNode) {
     EXPECT_EQ(chain.GetLast(), 25);
 }
 
+// Изменения в копии таблицы должны оставлять исходные цепочки целыми.
 TEST(Containers, CopyOfTableOwnsIndependentChains) {
     using CollisionTable = HashDictionary<Interval, int, ConstantHash>;
     CollisionTable original;

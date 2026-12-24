@@ -1,3 +1,4 @@
+# Воспроизводим ввод в меню и сверяем результаты для возраста, роста и своих границ.
 file(WRITE "benchmark-input.txt" "1\n12\n18 21 27 28\n1\n8\n6\n2\n9\n11\n2\n6\n1\n0\n")
 execute_process(COMMAND "${PROGRAM}" INPUT_FILE "benchmark-input.txt"
                 OUTPUT_VARIABLE log RESULT_VARIABLE exit_code TIMEOUT 45)
@@ -5,6 +6,7 @@ if(NOT exit_code EQUAL 0 OR NOT log MATCHES "Учтено: 6. Вне диапа�
    OR NOT log MATCHES "170–179 +3 +519" OR NOT log MATCHES "31 → вне диапазона")
     message(FATAL_ERROR "Ошибка демонстрации. \n${log}")
 endif()
+# Проверяем, что в CSV есть три повтора для каждого из двух словарей.
 file(STRINGS "results.csv" rows)
 list(LENGTH rows line_count)
 if(NOT line_count EQUAL 7)
@@ -17,6 +19,7 @@ foreach(run RANGE 1 3)
         endif()
     endforeach()
 endforeach()
+# Запускаем серию отдельно и проверяем полноту таблицы и графика.
 execute_process(COMMAND "${PROGRAM}" --series series.csv series.svg RESULT_VARIABLE status TIMEOUT 90)
 if(NOT status EQUAL 0)
     message(FATAL_ERROR "Серия не завершилась")
@@ -27,6 +30,7 @@ file(READ "series.svg" svg)
 if(NOT line_count EQUAL 51 OR NOT svg MATCHES "100 000 запросов" OR NOT svg MATCHES "</svg>")
     message(FATAL_ERROR "Неполные файлы серии")
 endif()
+# Для каждого размера списка ищем все пять повторов обоих методов.
 foreach(size 1000 10000 25000 50000 100000)
     foreach(run RANGE 1 5)
         foreach(method AVL Hash)

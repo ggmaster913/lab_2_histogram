@@ -3,13 +3,15 @@
 
 #include "i_enumerator.h"
 
-// дает итератор
+// Общий интерфейс для коллекций с последовательным обходом.
 template<class T>
 class IEnumerable {
 
 public:
+    // При удалении через интерфейс освобождаем ресурсы конкретного контейнера.
     virtual ~IEnumerable() = default;
 
+    // Создаём объект для обхода. Вызывающий код удаляет его после использования.
     virtual IEnumerator<T>* get_enumerator() const = 0;
 
 };
