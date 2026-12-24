@@ -1,11 +1,11 @@
 #pragma once
 
+#include "LR2/dynamicArray.h"
 #include "avl_dictionary.h"
 #include "hash_dictionary.h"
 #include "LR2/mutableArraySequence.h"
 
 #include <cstdint>
-#include <vector>
 
 struct Participant {
     int age;      // полные годы
@@ -41,7 +41,7 @@ struct Settings {
     int minValue;
     int maxValue;
     int width;
-    std::vector<int> boundaries{}; // только свои границы, последняя исключена
+    DynamicArray<int> boundaries{}; // только свои границы, последняя исключена
     Metric metric = Metric::Age;
 };
 
@@ -64,11 +64,11 @@ using HashGroups = HashDictionary<Interval, Stats, IntervalHash>;
 int ValueOf(const Participant& person, Metric metric);
 Interval Limits(Metric metric);
 People Generate(int count, int minAge, int maxAge, unsigned seed);
-Settings CustomSettings(std::vector<int> boundaries, bool includeLast, Metric metric = Metric::Age);
-std::vector<Interval> MakeGroups(const Settings& settings);
+Settings CustomSettings(DynamicArray<int> boundaries, bool includeLast, Metric metric = Metric::Age);
+DynamicArray<Interval> MakeGroups(const Settings& settings);
 int GroupNumber(int value, const Settings& settings);
 int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups);
 Stats CountInGroup(const Sequence<Participant>& people, Interval group, Metric metric);
-std::vector<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
-void Verify(const Groups& groups, const std::vector<Interval>& keys, const std::vector<Stats>& expected,
+DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
+void Verify(const Groups& groups, const DynamicArray<Interval>& keys, const DynamicArray<Stats>& expected,
             int total, int skipped);

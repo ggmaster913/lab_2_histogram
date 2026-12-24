@@ -1,12 +1,12 @@
 #pragma once
 
+#include "LR2/dynamicArray.h"
+#include "LR2/LinkedList.h"
 #include "dictionary.h"
 
 #include <functional>
 #include <limits>
-#include <list>
 #include <stdexcept>
-#include <vector>
 
 template<class Key, class Value, class Hash = std::hash<Key>>
 class HashDictionary : public IDictionary<Key, Value> {
@@ -15,10 +15,10 @@ class HashDictionary : public IDictionary<Key, Value> {
         Value value;
     };
 
-    using Bucket = std::list<Entry>;
+    using Bucket = LinkedList<Entry>;
     int startCapacity;
 
-    std::vector<Bucket> buckets;
+    DynamicArray<Bucket> buckets;
     int count = 0;
     Hash hash;
 
@@ -27,23 +27,23 @@ class HashDictionary : public IDictionary<Key, Value> {
     }
 
     void Rehash(int newCapacity) {
-        // Модуль изменился, поэтому заново вычисляем номер корзины для каждой пары.
-        std::vector<Bucket> newBuckets(newCapacity);
+        // Модуль изменился, поэтому заново вычисляем номер бакета для каждой пары.
+        DynamicArray<Bucket> newBuckets(newCapacity);
         for (const auto& bucket : buckets) {
             for (const Entry& entry : bucket) {
                 int index = BucketIndex(entry.key, newCapacity);
-                newBuckets[index].push_back(entry);
+                newBuckets[index].Append(entry);
             }
         }
         buckets.swap(newBuckets);
     }
 
 public:
-    explicit HashDictionary(int initialCapacity = 8) : startCapacity(initialCapacity) {
+    explicit HashDictionary(int initialCapacity = 8)
+        : startCapacity(initialCapacity), buckets(initialCapacity) {
         if (initialCapacity < 1) {
             throw std::invalid_argument("Нужно хотя бы одно место в хеш-таблице");
         }
-        buckets.resize(initialCapacity);
     }
 
     int GetCount() const override {
@@ -51,7 +51,7 @@ public:
     }
 
     int GetCapacity() const override {
-        return static_cast<int>(buckets.size());
+        return buckets.get_size();
     }
 
     Value* TryGet(const Key& key) override {
@@ -82,37 +82,34 @@ public:
         Entry entry{key, value};
         // При загрузке больше половины растём раньше, если цепочка уже занята.
         int capacity = GetCapacity();
-        bool collision = !buckets[BucketIndex(key, capacity)].empty();
+        bool collision = buckets[BucketIndex(key, capacity)].GetLength() != 0;
         if (count + 1 == capacity || (collision && count > capacity / 2)) {
             if (GetCapacity() > std::numeric_limits<int>::max() / 2) {
-                throw std::length_error("Достигнут предел числа корзин");
+                throw std::length_error("Достигнут предел числа бакетов");
             }
             Rehash(GetCapacity() * 2);
         }
         int index = BucketIndex(entry.key, GetCapacity());
-        buckets[index].push_back(entry);
+        buckets[index].Append(entry);
         ++count;
     }
 
     void Remove(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         Bucket& bucket = buckets[index];
-        for (auto it = bucket.begin(); it != bucket.end(); ++it) {
-            if (it->key == key) {
-                bucket.erase(it);
-                --count;
-                if (GetCapacity() > startCapacity && count <= GetCapacity() / 4) {
-                    Rehash(GetCapacity() / 2);
-                }
-                return;
-            }
+        bool removed = bucket.RemoveFirst([&](const Entry& entry) {
+            return entry.key == key;
+        });
+        if (!removed) throw std::out_of_range("Ключ не найден");
+        --count;
+        if (GetCapacity() > startCapacity && count <= GetCapacity() / 4) {
+            Rehash(GetCapacity() / 2);
         }
-        throw std::out_of_range("Ключ не найден");
     }
 
     void Clear() override {
-        buckets.clear();
-        buckets.resize(startCapacity);
+        DynamicArray<Bucket> empty(startCapacity);
+        buckets.swap(empty);
         count = 0;
     }
 };

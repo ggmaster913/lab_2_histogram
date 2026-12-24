@@ -2,44 +2,47 @@
 
 Debug
 ctest --test-dir build --output-on-failure
- 1/26 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........................   Passed    0.01 sec
- 2/26 Test  #2: Groups.RejectsInvalidSettings .......................................   Passed    0.01 sec
- 3/26 Test  #3: Groups.CustomBoundariesIncludeOrExcludeTheEnd .......................   Passed    0.01 sec
- 4/26 Test  #4: Groups.RejectsInvalidCustomBoundaries ...............................   Passed    0.00 sec
- 5/26 Test  #5: HistogramTest.DemoThroughAbstractDictionary .........................   Passed    0.00 sec
- 6/26 Test  #6: HistogramTest.EmptyDataAndRepeatedBuild .............................   Passed    0.00 sec
- 7/26 Test  #7: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...................   Passed    0.00 sec
- 8/26 Test  #8: HistogramTest.UnitWidthAndIdenticalAges .............................   Passed    0.00 sec
- 9/26 Test  #9: HistogramTest.CountsAgreeWithIndependentScan ........................   Passed    0.01 sec
-10/26 Test #10: HistogramTest.UnequalGroupsMatchIndependentScanOnBothDictionaries ...   Passed    0.00 sec
-11/26 Test #11: Generation.FixedSeedAndWrongParameters ..............................   Passed    0.00 sec
-12/26 Test #12: Dictionary.SameContractForBothImplementations .......................   Passed    0.00 sec
-13/26 Test #13: Dictionary.TryGetDistinguishesMissingFromZero .......................   Passed    0.00 sec
-14/26 Test #14: Dictionary.Hash .....................................................   Passed    0.00 sec
-15/26 Test #15: Dictionary.EarlyRehash ..............................................   Passed    0.00 sec
-16/26 Test #16: Dictionary.CollisionGrowthShrink ....................................   Passed    0.00 sec
-17/26 Test #17: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......................   Passed    0.01 sec
-18/26 Test #18: Avl.RemovingRootWithTwoChildrenKeepsAllOtherCounts ..................   Passed    0.00 sec
-19/26 Test #19: Hash.ThreeDifferentGroupsInOneBucket ................................   Passed    0.00 sec
-20/26 Test #20: Hash.GrowthAndShrinkKeepAllRemainingEntries .........................   Passed    0.00 sec
-21/26 Test #21: Hash.CustomCapacitySurvivesRebuildAndClear ..........................   Passed    0.00 sec
-22/26 Test #22: StatsTest.EmptyAndMergedGroups ......................................   Passed    0.00 sec
-23/26 Test #23: Histogram.AgeHeightAndOutside .......................................   Passed    0.00 sec
-24/26 Test #24: Histogram.RandomAgainstScan .........................................   Passed    0.02 sec
-25/26 Test #25: Histogram.VerifyRejectsIncorrectStatsOrSkipped ......................   Passed    0.00 sec
-26/26 Test #26: Benchmark.Export ....................................................   Passed    1.49 sec
-100% tests passed, 0 tests failed out of 26
-Total Test time (real) =   3.02 sec
+ 1/29 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........................   Passed    0.01 sec
+ 2/29 Test  #2: Groups.RejectsInvalidSettings .......................................   Passed    0.01 sec
+ 3/29 Test  #3: Groups.CustomBoundariesIncludeOrExcludeTheEnd .......................   Passed    0.00 sec
+ 4/29 Test  #4: Groups.RejectsInvalidCustomBoundaries ...............................   Passed    0.00 sec
+ 5/29 Test  #5: HistogramTest.DemoThroughAbstractDictionary .........................   Passed    0.00 sec
+ 6/29 Test  #6: HistogramTest.EmptyDataAndRepeatedBuild .............................   Passed    0.00 sec
+ 7/29 Test  #7: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...................   Passed    0.00 sec
+ 8/29 Test  #8: HistogramTest.UnitWidthAndIdenticalAges .............................   Passed    0.00 sec
+ 9/29 Test  #9: HistogramTest.CountsAgreeWithIndependentScan ........................   Passed    0.01 sec
+10/29 Test #10: HistogramTest.UnequalGroupsMatchIndependentScanOnBothDictionaries ...   Passed    0.00 sec
+11/29 Test #11: Generation.FixedSeedAndWrongParameters ..............................   Passed    0.00 sec
+12/29 Test #12: Dictionary.SameContractForBothImplementations .......................   Passed    0.00 sec
+13/29 Test #13: Dictionary.TryGetDistinguishesMissingFromZero .......................   Passed    0.00 sec
+14/29 Test #14: Dictionary.Hash .....................................................   Passed    0.00 sec
+15/29 Test #15: Dictionary.EarlyRehash ..............................................   Passed    0.00 sec
+16/29 Test #16: Dictionary.CollisionGrowthShrink ....................................   Passed    0.00 sec
+17/29 Test #17: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......................   Passed    0.01 sec
+18/29 Test #18: Avl.RemovingRootWithTwoChildrenKeepsAllOtherCounts ..................   Passed    0.00 sec
+19/29 Test #19: Hash.ThreeDifferentGroupsInOneBucket ................................   Passed    0.00 sec
+20/29 Test #20: Hash.GrowthAndShrinkKeepAllRemainingEntries .........................   Passed    0.00 sec
+21/29 Test #21: Hash.CustomCapacitySurvivesRebuildAndClear ..........................   Passed    0.00 sec
+22/29 Test #22: StatsTest.EmptyAndMergedGroups ......................................   Passed    0.00 sec
+23/29 Test #23: Histogram.AgeHeightAndOutside .......................................   Passed    0.00 sec
+24/29 Test #24: Histogram.RandomAgainstScan .........................................   Passed    0.02 sec
+25/29 Test #25: Histogram.VerifyRejectsIncorrectStatsOrSkipped ......................   Passed    0.00 sec
+26/29 Test #26: Containers.DynamicArrayGrowthAndCopy ................................   Passed    0.00 sec
+27/29 Test #27: Containers.LinkedListRemovesHeadTailAndLastNode .....................   Passed    0.00 sec
+28/29 Test #28: Containers.CopyOfTableOwnsIndependentChains .........................   Passed    0.00 sec
+29/29 Test #29: Benchmark.Export ....................................................   Passed    0.96 sec
+100% tests passed, 0 tests failed out of 29
+Total Test time (real) =   4.17 sec
 
 Release
 ctest --test-dir build-release --output-on-failure
-100% tests passed, 0 tests failed out of 26
-Total Test time (real) =   1.45 sec
+100% tests passed, 0 tests failed out of 29
+Total Test time (real) =   0.34 sec
 
 Debug, ASan и UBSan
 ctest --test-dir build-san --output-on-failure
-100% tests passed, 0 tests failed out of 26
-Total Test time (real) =   4.45 sec
+100% tests passed, 0 tests failed out of 29
+Total Test time (real) =   3.17 sec
 
 Проверка утечек macOS, leaks --atExit
 lab_tests — 0 leaks for 0 total leaked bytes.

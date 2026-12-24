@@ -1,7 +1,8 @@
 #pragma once
 
+#include "LR2/dynamicArray.h"
+
 #include <string>
-#include <vector>
 
 struct Timing {
     double buildUs;
@@ -14,4 +15,4 @@ struct Sample {
     Timing hash;
 };
 
-void SaveChart(const std::string& path, const std::vector<Sample>& medians);
+void SaveChart(const std::string& path, const DynamicArray<Sample>& medians);

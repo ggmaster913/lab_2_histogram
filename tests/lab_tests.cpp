@@ -20,10 +20,10 @@ static_assert(std::is_base_of_v<IDictionary<Interval, int>, Tree>);
 static_assert(std::is_base_of_v<IDictionary<Interval, int>, Table>);
 
 TEST(Groups, IncludesBothEndsAndShortensLastGroup) {
-    const std::vector<Interval> expected{{18, 20}, {21, 23}, {24, 26}, {27, 28}};
+    const DynamicArray<Interval> expected{{18, 20}, {21, 23}, {24, 26}, {27, 28}};
     EXPECT_EQ(MakeGroups({18, 28, 3}), expected);
-    EXPECT_EQ(MakeGroups({0, 120, 121}), (std::vector<Interval>{{0, 120}}));
-    EXPECT_EQ(MakeGroups({20, 20, 5}), (std::vector<Interval>{{20, 20}}));
+    EXPECT_EQ(MakeGroups({0, 120, 121}), (DynamicArray<Interval>{{0, 120}}));
+    EXPECT_EQ(MakeGroups({20, 20, 5}), (DynamicArray<Interval>{{20, 20}}));
 }
 
 TEST(Groups, RejectsInvalidSettings) {
@@ -187,9 +187,9 @@ TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
 TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
     auto inclusive = CustomSettings({18, 21, 27, 28}, true);
     auto exclusive = CustomSettings({18, 21, 27, 28}, false);
-    EXPECT_EQ(MakeGroups(inclusive), (std::vector<Interval>{{18, 20}, {21, 26}, {27, 28}}));
-    EXPECT_EQ(MakeGroups(exclusive), (std::vector<Interval>{{18, 20}, {21, 26}, {27, 27}}));
-    EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (std::vector<Interval>{{0, 120}}));
+    EXPECT_EQ(MakeGroups(inclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 28}}));
+    EXPECT_EQ(MakeGroups(exclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 27}}));
+    EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (DynamicArray<Interval>{{0, 120}}));
 }
 
 TEST(Groups, RejectsInvalidCustomBoundaries) {
@@ -291,7 +291,7 @@ TEST(Histogram, AgeHeightAndOutside) {
     EXPECT_EQ(table.Get({150, 159}), (Stats{1, 150, 150, 150}));
     EXPECT_EQ(table.Get({160, 180}), (Stats{3, 515, 160, 180}));
     EXPECT_FALSE(table.ContainsKey({18, 20}));
-    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, Metric::Height)), (std::vector<Interval>{{300,300}}));
+    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, Metric::Height)), (DynamicArray<Interval>{{300,300}}));
     EXPECT_THROW(CustomSettings({0,50}, true, Metric::Height), std::invalid_argument);
     EXPECT_THROW(CustomSettings({50,301}, true, Metric::Height), std::invalid_argument);
 }
@@ -301,11 +301,13 @@ TEST(Histogram, RandomAgainstScan) {
     HashGroups table;
     for (unsigned seed = 0; seed < 14; ++seed) {
         People people = Generate(300, 0, 120, seed);
-        for (auto settings : std::vector<Settings>{{0,120,1}, {10,90,7}, {145,205,8,{},Metric::Height},
-                  CustomSettings({120,150,157,198,212}, false, Metric::Height), CustomSettings({0,1,5,40,55,120}, true)}) {
+        const Settings configs[] = {{0,120,1}, {10,90,7}, {145,205,8,{},Metric::Height},
+                  CustomSettings({120,150,157,198,212}, false, Metric::Height), CustomSettings({0,1,5,40,55,120}, true)};
+        for (const auto& settings : configs) {
             auto keys = MakeGroups(settings);
             auto expected = ScanAll(people, settings);
-            for (Groups* dict : std::vector<Groups*>{&tree, &table}) {
+            Groups* dictionaries[] = {&tree, &table};
+            for (Groups* dict : dictionaries) {
                 int skipped = BuildHistogram(people, settings, *dict);
                 EXPECT_NO_THROW(Verify(*dict, keys, expected, people.get_length(), skipped));
             }
@@ -379,4 +381,62 @@ TEST(Dictionary, CollisionGrowthShrink) {
     EXPECT_EQ(table.Get({0,0}), 0);
     EXPECT_EQ(table.Get({99,99}), 99);
     EXPECT_THROW(table.Get({77,77}), std::out_of_range);
+}
+
+TEST(Containers, DynamicArrayGrowthAndCopy) {
+    DynamicArray<int> values{7, 11};
+    values.append(values[0]); // Копирование из самого массива при его расширении.
+    EXPECT_EQ(values, (DynamicArray<int>{7, 11, 7}));
+    values.reserve(16);
+    EXPECT_EQ(values.get_size(), 3);
+    EXPECT_GE(values.get_capacity(), 16);
+    DynamicArray<int> copy = values;
+    copy[0] = 1;
+    EXPECT_EQ(values[0], 7);
+    values.resize(0);
+    EXPECT_EQ(values.begin(), values.end());
+    EXPECT_THROW(values[0], std::out_of_range);
+    EXPECT_THROW(values.resize(-1), std::invalid_argument);
+    values.append(42);
+    EXPECT_EQ(values.get(0), 42);
+}
+
+TEST(Containers, LinkedListRemovesHeadTailAndLastNode) {
+    const int keys[] = {1, 9, 17};
+    LinkedList<int> chain(keys, 3);
+    auto remove = [&](int key) {
+        return chain.RemoveFirst([&](int item) { return item == key; });
+    };
+    EXPECT_TRUE(remove(1));
+    EXPECT_EQ(chain.GetFirst(), 9);
+    EXPECT_TRUE(remove(17));
+    EXPECT_EQ(chain.GetLast(), 9);
+    EXPECT_FALSE(remove(17));
+    EXPECT_TRUE(remove(9));
+    EXPECT_EQ(chain.GetLength(), 0);
+    EXPECT_THROW(chain.GetFirst(), std::out_of_range);
+    EXPECT_THROW(chain.GetLast(), std::out_of_range);
+    chain.Append(25);
+    EXPECT_EQ(chain.GetFirst(), 25);
+    EXPECT_EQ(chain.GetLast(), 25);
+}
+
+TEST(Containers, CopyOfTableOwnsIndependentChains) {
+    using CollisionTable = HashDictionary<Interval, int, ConstantHash>;
+    CollisionTable original;
+    for (int i = 0; i < 20; ++i) original.Add({i, i}, i * 10);
+    CollisionTable copy = original;
+    CollisionTable assigned;
+    assigned.Add({99, 99}, 100);
+    assigned = copy;
+    copy.Remove({9, 9});
+    ++assigned.At({9, 9});
+    EXPECT_EQ(original.Get({9, 9}), 90);
+    EXPECT_EQ(assigned.Get({9, 9}), 91);
+    EXPECT_FALSE(assigned.ContainsKey({99, 99}));
+    original.Clear();
+    EXPECT_EQ(original.GetCapacity(), 8);
+    EXPECT_EQ(copy.GetCount(), 19);
+    EXPECT_EQ(copy.Get({19, 19}), 190);
+    EXPECT_EQ(assigned.GetCount(), 20);
 }

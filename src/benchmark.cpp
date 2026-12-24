@@ -20,18 +20,18 @@ double Elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 }
 
-double Median(std::vector<double> times) {
+double Median(DynamicArray<double> times) {
     std::sort(times.begin(), times.end());
-    return times.at(times.size() / 2);  // Все три эксперимента используют нечётное число повторов.
+    return times[times.get_size() / 2];  // Все три эксперимента используют нечётное число повторов.
 }
 
 struct Measurements {
-    std::vector<double> build;
-    std::vector<double> lookup;
+    DynamicArray<double> build;
+    DynamicArray<double> lookup;
 
     void Add(Timing t) {
-        build.push_back(t.buildUs);
-        lookup.push_back(t.lookupUs);
+        build.append(t.buildUs);
+        lookup.append(t.lookupUs);
     }
 
     Timing Summary() const {
@@ -42,27 +42,28 @@ struct Measurements {
 struct Experiment {
     const People& people;
     const Settings& settings;
-    std::vector<Interval> keys;
-    std::vector<Stats> expected;
-    std::vector<Interval> queries;
-    std::vector<int> answers;
+    DynamicArray<Interval> keys;
+    DynamicArray<Stats> expected;
+    DynamicArray<Interval> queries;
+    DynamicArray<int> answers;
 
     Experiment(const People& input, const Settings& config, int count)
-        : people(input), settings(config), keys(MakeGroups(config)), expected(ScanAll(input, config)) {
+        : people(input), settings(config), keys(MakeGroups(config)), expected(ScanAll(input, config)),
+          queries(count), answers(count) {
         std::mt19937 random(seed);
-        std::uniform_int_distribution<int> choose(0, static_cast<int>(keys.size()) - 1);
+        std::uniform_int_distribution<int> choose(0, keys.get_size() - 1);
         for (int i = 0; i < count; ++i) {
             int index = choose(random);
-            queries.push_back(keys[index]);
-            answers.push_back(expected[index].count);
+            queries[i] = keys[index];
+            answers[i] = expected[index].count;
         }
     }
 
     template<class Search>
     double TimeQueries(Search search) const {
-        std::vector<int> actual(queries.size());
+        DynamicArray<int> actual(queries.get_size());
         auto start = Clock::now();
-        for (std::size_t i = 0; i < queries.size(); ++i) actual[i] = search(queries[i]);
+        for (int i = 0; i < queries.get_size(); ++i) actual[i] = search(queries[i]);
         double us = Elapsed(start);
         if (actual != answers) throw std::logic_error("Ошибка при поиске группы");
         return us;
@@ -102,16 +103,16 @@ void WriteHeader(std::ostream& csv) {
 
 void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::string& algorithm, Timing t) {
     const auto& cfg = exp.settings;
-    csv << exp.people.get_length() << ',' << exp.keys.size() << ','
+    csv << exp.people.get_length() << ',' << exp.keys.get_size() << ','
         << (cfg.metric == Metric::Age ? "age" : "height") << ',' << cfg.minValue << ',' << cfg.maxValue << ',';
-    if (cfg.boundaries.empty()) csv << cfg.width;
+    if (cfg.boundaries.get_size() == 0) csv << cfg.width;
     csv << ',';
-    for (std::size_t i = 0; i < cfg.boundaries.size(); ++i) {
+    for (int i = 0; i < cfg.boundaries.get_size(); ++i) {
         if (i > 0) csv << ' ';
         csv << cfg.boundaries[i];
     }
     csv << ",input," << seed << ',' << run << ',' << (run % 2 ? "AVL" : "Hash") << ',' << algorithm
-        << ',' << exp.queries.size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
+        << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
 }
 
 Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
@@ -133,8 +134,8 @@ Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};
-    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.keys.size()
-              << ", медианы " << repeats << " повторов (мкс). Построение / " << exp.queries.size()
+    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.keys.get_size()
+              << ", медианы " << repeats << " повторов (мкс). Построение / " << exp.queries.get_size()
               << " запросов\n  AVL  " << result.avl.buildUs << " / " << result.avl.lookupUs
               << "\n  Hash " << result.hash.buildUs << " / " << result.hash.lookupUs << '\n';
     return result;
@@ -159,12 +160,12 @@ void RunSeries(const std::string& csvPath, const std::string& svgPath) {
     }
     auto csv = Report(csvPath);
     WriteHeader(csv);
-    std::vector<Sample> medians;
+    DynamicArray<Sample> medians;
     Settings settings{0, 100, 1};
     for (int n : {1000, 10000, 25000, 50000, 100000}) {
         auto people = Generate(n, 0, 100, seed);
         Experiment experiment(people, settings, queryCount);
-        medians.push_back(Compare(experiment, 5, &csv));
+        medians.append(Compare(experiment, 5, &csv));
     }
     csv.close();
     SaveChart(svgPath, medians);
@@ -180,11 +181,11 @@ void RunBenchmark(const std::string& csvPath) {
     csv << "n,order,algorithm,seed,repeats,min_age,max_age,width,queries,build_ms,query_us\n";
     for (int n : {1000, 10000, 100000}) {
         auto people = Generate(n, 0, 119, seed);
-        std::vector<Participant> data;
-        for (int i = 0; i < n; ++i) data.push_back(people.get(i));
+        DynamicArray<Participant> data(n);
+        for (int i = 0; i < n; ++i) data[i] = people.get(i);
         auto process = [&](const std::string& order) {
             std::cout << order << '\n';
-            People copy(data.data(), n);
+            People copy(data.begin(), n);
             Experiment experiment(copy, settings, queries);
             Sample pair = Compare(experiment, repeats, nullptr);
             Measurements linear;

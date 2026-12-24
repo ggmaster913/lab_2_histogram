@@ -1,7 +1,7 @@
 n,groups,metric,min,max,width,bounds_end_exclusive,order,query_seed,run,first,algorithm,queries,build_us,lookup_us
-7,4,age,18,28,3,,input,42,1,AVL,AVL,100000,1.500000,972.833000
-7,4,age,18,28,3,,input,42,1,AVL,Hash,100000,0.875000,713.916000
-7,4,age,18,28,3,,input,42,2,Hash,Hash,100000,0.834000,717.750000
-7,4,age,18,28,3,,input,42,2,Hash,AVL,100000,0.667000,981.458000
-7,4,age,18,28,3,,input,42,3,AVL,AVL,100000,0.542000,962.833000
-7,4,age,18,28,3,,input,42,3,AVL,Hash,100000,0.500000,717.958000
+7,4,age,18,28,3,,input,42,1,AVL,AVL,100000,0.916000,984.959000
+7,4,age,18,28,3,,input,42,1,AVL,Hash,100000,0.917000,690.625000
+7,4,age,18,28,3,,input,42,2,Hash,Hash,100000,0.708000,690.625000
+7,4,age,18,28,3,,input,42,2,Hash,AVL,100000,0.625000,981.250000
+7,4,age,18,28,3,,input,42,3,AVL,AVL,100000,0.542000,966.041000
+7,4,age,18,28,3,,input,42,3,AVL,Hash,100000,0.709000,692.375000

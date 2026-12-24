@@ -4,7 +4,7 @@
 #include <fstream>
 #include <iomanip>
 
-void SaveChart(const std::string& path, const std::vector<Sample>& medians) {
+void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
     std::ofstream svg;
     svg.exceptions(std::ios::badbit | std::ios::failbit);
     svg.open(path);

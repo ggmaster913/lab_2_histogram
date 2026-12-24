@@ -43,47 +43,48 @@ double Stats::Average() const {
     return static_cast<double>(sum) / count;
 }
 
-static void CheckBoundaries(const std::vector<int>& bounds, bool includeLast, Metric metric) {
+static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, Metric metric) {
     Interval limits = Limits(metric);
-    if (bounds.size() < 2 || bounds.front() < limits.first ||
-        bounds.back() > limits.last + (includeLast ? 0 : 1)) {
+    if (bounds.get_size() < 2 || bounds[0] < limits.first ||
+        bounds[bounds.get_size() - 1] > limits.last + (includeLast ? 0 : 1)) {
         throw std::invalid_argument("Проверьте число границ и пределы показателя");
     }
-    for (std::size_t i = 1; i < bounds.size(); ++i) {
+    for (int i = 1; i < bounds.get_size(); ++i) {
         if (bounds[i] <= bounds[i - 1]) {
             throw std::invalid_argument("Границы должны строго возрастать");
         }
     }
 }
 
-Settings CustomSettings(std::vector<int> bounds, bool includeLast, Metric metric) {
+Settings CustomSettings(DynamicArray<int> bounds, bool includeLast, Metric metric) {
     CheckBoundaries(bounds, includeLast, metric);
-    if (includeLast) ++bounds.back();  // Включить 28 равносильно остановке перед 29.
-    return {bounds.front(), bounds.back() - 1, 0, bounds, metric};
+    int& end = bounds[bounds.get_size() - 1];
+    if (includeLast) ++end;  // Включить 28 равносильно остановке перед 29.
+    return {bounds[0], end - 1, 0, bounds, metric};
 }
 
-std::vector<Interval> MakeGroups(const Settings& settings) {
+DynamicArray<Interval> MakeGroups(const Settings& settings) {
     Interval limits = Limits(settings.metric);
     if (settings.minValue < limits.first || settings.maxValue > limits.last ||
         settings.minValue > settings.maxValue) {
         throw std::invalid_argument("Некорректный диапазон");
     }
-    std::vector<Interval> groups;
+    DynamicArray<Interval> groups;
     const auto& bounds = settings.boundaries;
-    if (!bounds.empty()) {
+    if (bounds.get_size() != 0) {
         CheckBoundaries(bounds, false, settings.metric);
-        if (bounds.front() != settings.minValue || bounds.back() != settings.maxValue + 1) {
+        if (bounds[0] != settings.minValue || bounds[bounds.get_size() - 1] != settings.maxValue + 1) {
             throw std::invalid_argument("Границы не соответствуют диапазону");
         }
-        for (std::size_t i = 1; i < bounds.size(); ++i) {
-            groups.push_back({bounds[i - 1], bounds[i] - 1});
+        for (int i = 1; i < bounds.get_size(); ++i) {
+            groups.append({bounds[i - 1], bounds[i] - 1});
         }
     } else {
         if (settings.width < 1 || settings.width > limits.last - limits.first + 1) {
             throw std::invalid_argument("Некорректная ширина группы");
         }
         for (int first = settings.minValue; first <= settings.maxValue; first += settings.width) {
-            groups.push_back({first, std::min(first + settings.width - 1, settings.maxValue)});
+            groups.append({first, std::min(first + settings.width - 1, settings.maxValue)});
         }
     }
     return groups;
@@ -93,7 +94,7 @@ std::vector<Interval> MakeGroups(const Settings& settings) {
 int GroupNumber(int value, const Settings& settings) {
     if (value < settings.minValue || value > settings.maxValue) return -1;
     const auto& bounds = settings.boundaries;
-    if (bounds.empty()) {
+    if (bounds.get_size() == 0) {
         if (settings.width <= 0) throw std::invalid_argument("Шаг должен быть положительным");
         return (value - settings.minValue) / settings.width;
     }
@@ -107,20 +108,20 @@ struct Observation {
 };
 
 // Map. Каждый учтённый человек даёт одну пару «интервал, статистика одного значения».
-static std::vector<Observation> MapPeople(const Sequence<Participant>& people,
-                                          const Settings& settings, const std::vector<Interval>& keys) {
-    std::vector<Observation> pairs;
+static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
+                                          const Settings& settings, const DynamicArray<Interval>& keys) {
+    DynamicArray<Observation> pairs;
     pairs.reserve(people.get_length());
     for (int i = 0; i < people.get_length(); ++i) {
         int value = ValueOf(people.get(i), settings.metric);
         int number = GroupNumber(value, settings);
-        if (number >= 0) pairs.push_back({keys[number], {1, value, value, value}});
+        if (number >= 0) pairs.append({keys[number], {1, value, value, value}});
     }
     return pairs;
 }
 
 // Reduce. Все записи для одного ключа объединяем в одну статистику.
-static void ReduceGroups(const std::vector<Observation>& pairs, Groups& groups) {
+static void ReduceGroups(const DynamicArray<Observation>& pairs, Groups& groups) {
     for (const auto& pair : pairs) {
         groups.At(pair.key).Merge(pair.stats);
     }
@@ -132,7 +133,7 @@ int BuildHistogram(const Sequence<Participant>& people, const Settings& settings
     for (Interval key : keys) groups.Add(key, Stats{});
     const auto pairs = MapPeople(people, settings, keys);
     ReduceGroups(pairs, groups);
-    return people.get_length() - static_cast<int>(pairs.size());
+    return people.get_length() - pairs.get_size();
 }
 
 // Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
@@ -149,21 +150,21 @@ Stats CountInGroup(const Sequence<Participant>& people, Interval group, Metric m
     return result;
 }
 
-std::vector<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
-    std::vector<Stats> result;
+DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
+    DynamicArray<Stats> result;
     for (Interval key : MakeGroups(settings)) {
-        result.push_back(CountInGroup(people, key, settings.metric));
+        result.append(CountInGroup(people, key, settings.metric));
     }
     return result;
 }
 
-void Verify(const Groups& groups, const std::vector<Interval>& keys, const std::vector<Stats>& expected,
+void Verify(const Groups& groups, const DynamicArray<Interval>& keys, const DynamicArray<Stats>& expected,
             int total, int skipped) {
-    if (keys.size() != expected.size() || groups.GetCount() != static_cast<int>(keys.size())) {
+    if (keys.get_size() != expected.get_size() || groups.GetCount() != keys.get_size()) {
         throw std::logic_error("Число групп не совпало");
     }
     int included = 0;
-    for (std::size_t i = 0; i < keys.size(); ++i) {
+    for (int i = 0; i < keys.get_size(); ++i) {
         if (groups.Get(keys[i]) != expected[i]) throw std::logic_error("Статистика не совпала с перебором");
         included += expected[i].count;
     }

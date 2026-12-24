@@ -9,7 +9,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace {
 
@@ -70,19 +69,19 @@ Settings ReadCustomSettings(Metric metric) {
         std::string line;
         if (!std::getline(std::cin, line)) throw EndOfInput{};
         std::istringstream input(line);
-        std::vector<int> bounds;
+        DynamicArray<int> bounds;
         std::string token;
         while (input >> token) {
             std::istringstream number(token);
             int value;
             char extra;
             if (!(number >> value) || number >> extra) {
-                bounds.clear();
+                bounds.resize(0);
                 break;
             }
-            bounds.push_back(value);
+            bounds.append(value);
         }
-        if (bounds.size() < 2) {
+        if (bounds.get_size() < 2) {
             std::cout << "Введите минимум два целых числа через пробел.\n";
             continue;
         }
@@ -161,7 +160,7 @@ void Menu() {
         std::cout << "\nУчастников: " << people.get_length()
                   << (settings.metric == Metric::Age ? " | Возраст, лет: " : " | Рост, см: ")
                   << Label({settings.minValue, settings.maxValue})
-                  << (settings.boundaries.empty() ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
+                  << (settings.boundaries.get_size() == 0 ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
                   << "\n 1. Демонстрация на AVL\n 2. Ввести участников вручную\n 3. Сгенерировать участников\n"
                      " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
                      " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
