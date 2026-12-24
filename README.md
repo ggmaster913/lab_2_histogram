@@ -2,7 +2,7 @@
 
 Информатика, III семестр. Программа распределяет участников по интервалам, показывает частоты и статистику, сравнивает АВЛ-дерево из ЛР 1 с собственной хеш-таблицей. Для проверки служит прямой перебор.
 
-[Краткое ТЗ](docs/TZ.md) · [Дизайн в PDF](docs/design.pdf) · [Дизайн в Word](docs/design.docx) · [Алгоритмы](DESIGN.md) · [Результаты](results/BENCHMARK.md) · [Проверки](results/verification.txt)
+[Краткое ТЗ](docs/TZ.md) · [Дизайн в PDF](docs/design.pdf) · [Дизайн в Word](docs/design.docx) · [Алгоритмы](DESIGN.md) · [Результаты](results/BENCHMARK.md)
 
 ## Запуск в VS Code на Mac
 
@@ -37,7 +37,7 @@ cmake --build build --target lab2_ui --parallel
 
 ## Сборка
 
-Нужны C++20 и CMake от 3.20. Для тестов используется установленный Google Test от 1.14 либо загружается версия 1.17.0. Для сборки только консоли задайте `-DBUILD_TESTING=OFF`.
+Нужны C++20 и CMake от 3.20. Для тестов используется установленный Google Test от 1.14 либо загружается версия 1.17.0. Если нужна только консоль, при настройке укажите `-DBUILD_TESTING=OFF`, затем выполните `cmake --build build --target lab2`.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
@@ -145,6 +145,6 @@ ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ct
 | [chart.h](include/chart.h), [chart.cpp](src/chart.cpp) | Медианы в виде двух диаграмм SVG |
 | [lab_tests.cpp](tests/lab_tests.cpp), [benchmark_test.cmake](tests/benchmark_test.cmake) | Модульные тесты и проверка консоли и экспорта |
 | [plot_benchmark.py](scripts/plot_benchmark.py) | Дополнительные графики в PNG по файлу `benchmark.csv` |
-| [results](results/BENCHMARK.md) | Результаты Release, таблицы, CSV, SVG, PNG и журнал проверок |
+| [results](results/BENCHMARK.md) | Результаты Release, таблицы, CSV, SVG и PNG |
 
 При выборе способа поиска интервала по ручным границам и порядка запуска словарей использованы идеи из [примера mvrvt](https://github.com/mvrvt/lab2/blob/4d8248d27af06aabbdae7b52c0043df897708ff5/docs/DESIGN.md). Здесь ключ хранит обе границы. Обработка учитывает статистику по возрасту и росту.
