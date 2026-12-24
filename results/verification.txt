@@ -1,220 +1,50 @@
-ЛР 2 · гистограмма возрастов
-24 декабря 2026, macOS 27.3, arm64, AppleClang 21.0.0, CMake 4.2.3.
-12 заголовков в lab1/include побайтно сверены с рабочей копией ЛР 1.
-Статические проверки проверяют абстрактность IDictionary и наследование обоих словарей.
+Проверка ЛР 2. Гистограмма возрастов
 
-=== Debug ===
-CXX_FLAGS = -g -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic
-Test project ./build
-      Start  1: Groups.IncludesBothEndsAndShortensLastGroup
- 1/12 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........   Passed    0.00 sec
-      Start  2: Groups.RejectsInvalidSettings
- 2/12 Test  #2: Groups.RejectsInvalidSettings .......................   Passed    0.00 sec
-      Start  3: HistogramTest.DemoThroughAbstractDictionary
- 3/12 Test  #3: HistogramTest.DemoThroughAbstractDictionary .........   Passed    0.00 sec
-      Start  4: HistogramTest.EmptyDataAndRepeatedBuild
- 4/12 Test  #4: HistogramTest.EmptyDataAndRepeatedBuild .............   Passed    0.00 sec
-      Start  5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup
- 5/12 Test  #5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...   Passed    0.00 sec
-      Start  6: HistogramTest.UnitWidthAndIdenticalAges
- 6/12 Test  #6: HistogramTest.UnitWidthAndIdenticalAges .............   Passed    0.00 sec
-      Start  7: HistogramTest.CountsAgreeWithIndependentScan
- 7/12 Test  #7: HistogramTest.CountsAgreeWithIndependentScan ........   Passed    0.01 sec
-      Start  8: Generation.FixedSeedAndWrongParameters
- 8/12 Test  #8: Generation.FixedSeedAndWrongParameters ..............   Passed    0.00 sec
-      Start  9: Dictionary.SameContractForBothImplementations
- 9/12 Test  #9: Dictionary.SameContractForBothImplementations .......   Passed    0.00 sec
-      Start 10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals
-10/12 Test #10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......   Passed    0.01 sec
-      Start 11: Hash.ThreeDifferentGroupsInOneBucket
-11/12 Test #11: Hash.ThreeDifferentGroupsInOneBucket ................   Passed    0.00 sec
-      Start 12: Hash.GrowthAndShrinkKeepAllRemainingEntries
-12/12 Test #12: Hash.GrowthAndShrinkKeepAllRemainingEntries .........   Passed    0.00 sec
+Debug
+ctest --test-dir build --output-on-failure
+ 1/19 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........................   Passed    0.01 sec
+ 2/19 Test  #2: Groups.RejectsInvalidSettings .......................................   Passed    0.01 sec
+ 3/19 Test  #3: Groups.CustomBoundariesIncludeOrExcludeTheEnd .......................   Passed    0.00 sec
+ 4/19 Test  #4: Groups.RejectsInvalidCustomBoundaries ...............................   Passed    0.00 sec
+ 5/19 Test  #5: HistogramTest.DemoThroughAbstractDictionary .........................   Passed    0.00 sec
+ 6/19 Test  #6: HistogramTest.EmptyDataAndRepeatedBuild .............................   Passed    0.00 sec
+ 7/19 Test  #7: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...................   Passed    0.00 sec
+ 8/19 Test  #8: HistogramTest.UnitWidthAndIdenticalAges .............................   Passed    0.00 sec
+ 9/19 Test  #9: HistogramTest.CountsAgreeWithIndependentScan ........................   Passed    0.01 sec
+10/19 Test #10: HistogramTest.UnequalGroupsMatchIndependentScanOnBothDictionaries ...   Passed    0.00 sec
+11/19 Test #11: Generation.FixedSeedAndWrongParameters ..............................   Passed    0.00 sec
+12/19 Test #12: Dictionary.SameContractForBothImplementations .......................   Passed    0.00 sec
+13/19 Test #13: Dictionary.TryGetDistinguishesMissingFromZero .......................   Passed    0.00 sec
+14/19 Test #14: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......................   Passed    0.01 sec
+15/19 Test #15: Avl.RemovingRootWithTwoChildrenKeepsAllOtherCounts ..................   Passed    0.00 sec
+16/19 Test #16: Hash.ThreeDifferentGroupsInOneBucket ................................   Passed    0.00 sec
+17/19 Test #17: Hash.GrowthAndShrinkKeepAllRemainingEntries .........................   Passed    0.00 sec
+18/19 Test #18: Hash.CustomCapacitySurvivesRebuildAndClear ..........................   Passed    0.00 sec
+19/19 Test #19: Benchmark.CurrentListAndCsv .........................................   Passed    0.60 sec
+100% tests passed, 0 tests failed out of 19
+Total Test time (real) =   1.35 sec
 
-100% tests passed, 0 tests failed out of 12
+Release
+ctest --test-dir build-release --output-on-failure
+100% tests passed, 0 tests failed out of 19
+Total Test time (real) =   2.14 sec
 
-Total Test time (real) =   0.57 sec
+Debug с AddressSanitizer и UndefinedBehaviorSanitizer
+ctest --test-dir build-san --output-on-failure
+100% tests passed, 0 tests failed out of 19
+Total Test time (real) =   1.66 sec
 
-=== Release ===
-CXX_FLAGS = -O3 -DNDEBUG -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic
-Test project ./build-release
-      Start  1: Groups.IncludesBothEndsAndShortensLastGroup
- 1/12 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........   Passed    0.00 sec
-      Start  2: Groups.RejectsInvalidSettings
- 2/12 Test  #2: Groups.RejectsInvalidSettings .......................   Passed    0.00 sec
-      Start  3: HistogramTest.DemoThroughAbstractDictionary
- 3/12 Test  #3: HistogramTest.DemoThroughAbstractDictionary .........   Passed    0.00 sec
-      Start  4: HistogramTest.EmptyDataAndRepeatedBuild
- 4/12 Test  #4: HistogramTest.EmptyDataAndRepeatedBuild .............   Passed    0.00 sec
-      Start  5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup
- 5/12 Test  #5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...   Passed    0.00 sec
-      Start  6: HistogramTest.UnitWidthAndIdenticalAges
- 6/12 Test  #6: HistogramTest.UnitWidthAndIdenticalAges .............   Passed    0.00 sec
-      Start  7: HistogramTest.CountsAgreeWithIndependentScan
- 7/12 Test  #7: HistogramTest.CountsAgreeWithIndependentScan ........   Passed    0.00 sec
-      Start  8: Generation.FixedSeedAndWrongParameters
- 8/12 Test  #8: Generation.FixedSeedAndWrongParameters ..............   Passed    0.00 sec
-      Start  9: Dictionary.SameContractForBothImplementations
- 9/12 Test  #9: Dictionary.SameContractForBothImplementations .......   Passed    0.00 sec
-      Start 10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals
-10/12 Test #10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......   Passed    0.00 sec
-      Start 11: Hash.ThreeDifferentGroupsInOneBucket
-11/12 Test #11: Hash.ThreeDifferentGroupsInOneBucket ................   Passed    0.00 sec
-      Start 12: Hash.GrowthAndShrinkKeepAllRemainingEntries
-12/12 Test #12: Hash.GrowthAndShrinkKeepAllRemainingEntries .........   Passed    0.00 sec
+Проверка консоли
+build OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
+build-release OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
+build-san OK: оба словаря, ввод, генерация, неверные и ручные границы, пустой список, замеры, CSV, EOF.
+Release: 60 наборов границ с разной шириной, 209 возрастов, 2 словаря. Все счётчики совпали с независимым пересчётом.
 
-100% tests passed, 0 tests failed out of 12
+Проверка утечек в macOS
+lab_tests — 0 leaks for 0 total leaked bytes.
+lab2 (демо, ручные границы, хеш-таблица) — 0 leaks for 0 total leaked bytes.
 
-Total Test time (real) =   0.48 sec
-
-=== Debug с ASan и UBSan ===
-CXX_FLAGS = -g -std=c++20 -arch arm64 -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
-Test project ./build-san
-      Start  1: Groups.IncludesBothEndsAndShortensLastGroup
- 1/12 Test  #1: Groups.IncludesBothEndsAndShortensLastGroup .........   Passed    0.01 sec
-      Start  2: Groups.RejectsInvalidSettings
- 2/12 Test  #2: Groups.RejectsInvalidSettings .......................   Passed    0.01 sec
-      Start  3: HistogramTest.DemoThroughAbstractDictionary
- 3/12 Test  #3: HistogramTest.DemoThroughAbstractDictionary .........   Passed    0.01 sec
-      Start  4: HistogramTest.EmptyDataAndRepeatedBuild
- 4/12 Test  #4: HistogramTest.EmptyDataAndRepeatedBuild .............   Passed    0.01 sec
-      Start  5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup
- 5/12 Test  #5: HistogramTest.BothOutsideEdgesAndEmptyMiddleGroup ...   Passed    0.01 sec
-      Start  6: HistogramTest.UnitWidthAndIdenticalAges
- 6/12 Test  #6: HistogramTest.UnitWidthAndIdenticalAges .............   Passed    0.01 sec
-      Start  7: HistogramTest.CountsAgreeWithIndependentScan
- 7/12 Test  #7: HistogramTest.CountsAgreeWithIndependentScan ........   Passed    0.03 sec
-      Start  8: Generation.FixedSeedAndWrongParameters
- 8/12 Test  #8: Generation.FixedSeedAndWrongParameters ..............   Passed    0.02 sec
-      Start  9: Dictionary.SameContractForBothImplementations
- 9/12 Test  #9: Dictionary.SameContractForBothImplementations .......   Passed    0.02 sec
-      Start 10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals
-10/12 Test #10: Avl.KeepsBalanceAfterOrderedInsertsAndRemovals ......   Passed    0.02 sec
-      Start 11: Hash.ThreeDifferentGroupsInOneBucket
-11/12 Test #11: Hash.ThreeDifferentGroupsInOneBucket ................   Passed    0.01 sec
-      Start 12: Hash.GrowthAndShrinkKeepAllRemainingEntries
-12/12 Test #12: Hash.GrowthAndShrinkKeepAllRemainingEntries .........   Passed    0.02 sec
-
-100% tests passed, 0 tests failed out of 12
-
-Total Test time (real) =   1.04 sec
-
-=== Сборка из отдельной копии исходников ===
-Скопированы CMakeLists.txt, include, lab1, src, tests в новый временный каталог.
-
-100% tests passed, 0 tests failed out of 12
-
-Total Test time (real) =   0.77 sec
-
-=== macOS leaks · Тесты ===
-[  PASSED  ] 12 tests.
-Date/Time:       2026-12-24 12:01:35.793 +0300
-Analysis Tool:   /usr/bin/leaks
-Process 25831: 190 nodes malloced for 16 KB
-Process 25831: 0 leaks for 0 total leaked bytes.
-
-=== macOS leaks · Консоль ===
-Date/Time:       2026-12-24 12:01:35.791 +0300
-Analysis Tool:   /usr/bin/leaks
-Process 25832: 189 nodes malloced for 21 KB
-Process 25832: 0 leaks for 0 total leaked bytes.
-
-=== Консоль ===
-В Debug, Release и с ASan/UBSan проверены неверный ввод, пустая выборка,
-демонстрация на AVL, повтор на хеш-таблице, ввод вручную, генерация,
-границы, пустые группы, преждевременный EOF и неизвестный аргумент.
-Тот же основной сценарий на Debug использован для leaks. Команды по одной строке, включая ошибочные значения.
-не число
-9
-4
-6
-1
-1
-6
-2
-5
-18
-10
-24
-0
-3
-2
-5
--10
-17
-18
-20
-24
-25
-4
-6
-1
-6
-2
-3
-31
-20
-19
-20
-42
-6
-1
-2
-0
-6
-2
-0
-
-=== Сценарий защиты · вывод Release ===
-18–20            3    ###
-21–23            1    #
-24–26            1    #
-27–28            1    #
-Учтено: 6. Вне диапазона: 1.
-18–20            3    ###
-21–23            1    #
-24–26            1    #
-27–28            1    #
-Учтено: 6. Вне диапазона: 1.
-18–19            1    #
-20–21            3    ###
-22–23            0
-24–25            0
-26–27            2    ##
-28–29            0
-30–31            1    #
-Учтено: 7. Вне диапазона: 0.
-
-=== Сравнение ===
-./build-release/lab2 --benchmark results/benchmark.csv
-Возраст 0–119, шаг 5, seed 42, 5 повторов. Время в мс и мкс.
-       N     Порядок    Метод   Все, мс    Группа, мкс
-    1000      sorted      AVL      0.0745        0.0258
-    1000      sorted     Hash      0.0348        0.0106
-    1000      sorted   Linear      0.1260        5.1936
-    1000    reversed      AVL      0.0412        0.0217
-    1000    reversed     Hash      0.0242        0.0090
-    1000    reversed   Linear      0.1154        4.8541
-    1000    shuffled      AVL      0.0782        0.0179
-    1000    shuffled     Hash      0.0225        0.0076
-    1000    shuffled   Linear      0.0941        3.9752
-   10000      sorted      AVL      0.3018        0.0118
-   10000      sorted     Hash      0.1117        0.0053
-   10000      sorted   Linear      0.7344       29.1538
-   10000    reversed      AVL      0.1474        0.0088
-   10000    reversed     Hash      0.0832        0.0037
-   10000    reversed   Linear      0.4848       19.6024
-   10000    shuffled      AVL      0.3442        0.0073
-   10000    shuffled     Hash      0.0675        0.0032
-   10000    shuffled   Linear      0.4040       16.4841
-  100000      sorted      AVL      1.7693        0.0071
-  100000      sorted     Hash      0.6284        0.0031
-  100000      sorted   Linear      3.7790      157.6074
-  100000    reversed      AVL      1.2050        0.0074
-  100000    reversed     Hash      0.6344        0.0031
-  100000    reversed   Linear      3.7941      156.9146
-  100000    shuffled      AVL      3.3169        0.0076
-  100000    shuffled     Hash      0.6411        0.0031
-  100000    shuffled   Linear      3.7969      159.1784
-Все ответы совпали с перебором. Результаты в results/benchmark.csv
-Пункт 7 меню проверен отдельно, CSV содержит 27 строк данных.
+Замеры в режиме Release
+./build-release/lab2 --benchmark benchmark.csv
+27 строк, 7 повторов, 240 запросов в каждом повторе.
+Все ответы совпали с перебором. Результаты в benchmark.csv

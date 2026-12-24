@@ -7,7 +7,9 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -55,6 +57,40 @@ Settings ReadSettings() {
     return {first, last, width};
 }
 
+Settings ReadCustomSettings() {
+    while (true) {
+        std::cout << "Границы через пробел, например 18 21 27 28. Внутренняя граница начинает новую группу.\n"
+                     "Последняя граница может быть 121, если её исключить.\nГраницы: ";
+        std::string line;
+        if (!std::getline(std::cin, line)) {
+            throw EndOfInput{};
+        }
+        std::istringstream input(line);
+        std::vector<int> bounds;
+        std::string token;
+        while (input >> token) {
+            std::istringstream number(token);
+            int value;
+            char extra;
+            if (!(number >> value) || number >> extra) {
+                bounds.clear();
+                break;
+            }
+            bounds.push_back(value);
+        }
+        if (bounds.size() < 2) {
+            std::cout << "Введите минимум два целых числа через пробел.\n";
+            continue;
+        }
+        bool includeLast = ReadNumber("Включить последнюю границу? 1 — да, 0 — нет: ", 0, 1);
+        try {
+            return CustomSettings(bounds, includeLast);
+        } catch (const std::invalid_argument& error) {
+            std::cout << error.what() << '\n';
+        }
+    }
+}
+
 void ShowAges(const Sequence<int>& ages) {
     if (ages.is_empty()) {
         std::cout << "Список пуст.\n";
@@ -72,7 +108,7 @@ void ShowAges(const Sequence<int>& ages) {
     std::cout << '\n';
 }
 
-void ShowHistogram(const Sequence<int>& ages, Settings settings, IDictionary<Interval, int>& counts) {
+void ShowHistogram(const Sequence<int>& ages, const Settings& settings, IDictionary<Interval, int>& counts) {
     const int skipped = BuildHistogram(ages, settings, counts);
     const auto groups = MakeGroups(settings);
     int maximum = 0;
@@ -92,7 +128,7 @@ void ShowHistogram(const Sequence<int>& ages, Settings settings, IDictionary<Int
     std::cout << "Учтено: " << ages.get_length() - skipped << ". Вне диапазона: " << skipped << ".\n";
 }
 
-void ChooseDictionary(const Sequence<int>& ages, Settings settings) {
+void ChooseDictionary(const Sequence<int>& ages, const Settings& settings) {
     int choice = ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2);
     if (choice == 1) {
         AvlDictionary<Interval, int> tree;
@@ -110,16 +146,18 @@ void Menu() {
     while (true) {
         std::cout << "\nГистограмма возрастов | Человек: " << ages.get_length()
                   << " | Диапазон: " << settings.minAge << "–" << settings.maxAge
-                  << " | Шаг: " << settings.width << "\n"
-                     "1. Демонстрация\n"
+                  << (settings.boundaries.empty() ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
+                  << "\n1. Демонстрация\n"
                      "2. Ввести возраста вручную\n"
                      "3. Сгенерировать возраста\n"
                      "4. Показать исходные возраста\n"
                      "5. Задать диапазон и ширину групп\n"
                      "6. Выбрать словарь и построить гистограмму\n"
-                     "7. Сравнить алгоритмы и сохранить benchmark.csv\n"
+                     "7. Сравнить на готовых наборах и сохранить benchmark.csv\n"
+                     "8. Задать свои границы групп\n"
+                     "9. Сравнить на текущем списке и сохранить benchmark-current.csv\n"
                      "0. Выход\n";
-        int choice = ReadNumber("Команда: ", 0, 7);
+        int choice = ReadNumber("Команда: ", 0, 9);
         switch (choice) {
             case 0: return;
             case 1: {
@@ -138,6 +176,8 @@ void Menu() {
             case 5: settings = ReadSettings(); break;
             case 6: ChooseDictionary(ages, settings); break;
             case 7: RunBenchmark("benchmark.csv"); break;
+            case 8: settings = ReadCustomSettings(); break;
+            case 9: RunBenchmark(ages, settings, "benchmark-current.csv"); break;
         }
     }
 }

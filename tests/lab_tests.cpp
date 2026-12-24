@@ -179,3 +179,89 @@ TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
         EXPECT_EQ(table.Get({i, i}), i + 1);
     }
 }
+
+TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
+    auto inclusive = CustomSettings({18, 21, 27, 28}, true);
+    auto exclusive = CustomSettings({18, 21, 27, 28}, false);
+    EXPECT_EQ(MakeGroups(inclusive), (std::vector<Interval>{{18, 20}, {21, 26}, {27, 28}}));
+    EXPECT_EQ(MakeGroups(exclusive), (std::vector<Interval>{{18, 20}, {21, 26}, {27, 27}}));
+    EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (std::vector<Interval>{{0, 120}}));
+}
+
+TEST(Groups, RejectsInvalidCustomBoundaries) {
+    EXPECT_THROW(CustomSettings({}, false), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({18}, true), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({18, 18}, true), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({18, 25, 23}, true), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({-1, 23}, false), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({18, 121}, true), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({18, 122}, false), std::invalid_argument);
+}
+
+TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
+    int input[] = {17, 18, 20, 20, 21, 26, 27, 28, 31};
+    MutableArraySequence<int> ages(input, 9);
+    Tree tree;
+    Table table;
+    for (bool includeLast : {true, false}) {
+        auto settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
+        int skipped = includeLast ? 2 : 3;
+        ASSERT_EQ(BuildHistogram(ages, settings, tree), skipped);
+        ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
+        for (auto group : MakeGroups(settings)) {
+            int expected = CountInGroup(ages, group);
+            EXPECT_EQ(tree.Get(group), expected);
+            EXPECT_EQ(table.Get(group), expected);
+        }
+        EXPECT_EQ(table.Get({22, 23}), 0);
+        EXPECT_EQ(tree.Get({18, 20}), 3);
+    }
+}
+
+TEST(Dictionary, TryGetDistinguishesMissingFromZero) {
+    Tree tree;
+    Table table;
+    auto check = [](IDictionary<Interval, int>& dict) {
+        const auto& readOnly = dict;
+        EXPECT_EQ(readOnly.TryGet({1, 2}), nullptr);
+        EXPECT_THROW(dict.At({1, 2}), std::out_of_range);
+        dict.Add({1, 2}, 0);
+        int* count = dict.TryGet({1, 2});
+        ASSERT_NE(count, nullptr);
+        EXPECT_EQ(*count, 0);
+        ++(*count);
+        EXPECT_EQ(readOnly.Get({1, 2}), 1);
+        dict.Remove({1, 2});
+        EXPECT_EQ(dict.TryGet({1, 2}), nullptr);
+    };
+    check(tree);
+    check(table);
+}
+
+TEST(Avl, RemovingRootWithTwoChildrenKeepsAllOtherCounts) {
+    Tree tree;
+    for (int age : {4, 2, 6, 1, 3, 5, 7}) tree.Add({age, age}, age + 10);
+    tree.Remove({4, 4});
+    EXPECT_EQ(tree.GetCount(), 6);
+    EXPECT_TRUE(tree.IsBalanced());
+    EXPECT_FALSE(tree.ContainsKey({4, 4}));
+    for (int age : {1, 2, 3, 5, 6, 7}) EXPECT_EQ(tree.Get({age, age}), age + 10);
+}
+
+TEST(Hash, CustomCapacitySurvivesRebuildAndClear) {
+    EXPECT_THROW(Table(0), std::invalid_argument);
+    EXPECT_THROW(Table(-1), std::invalid_argument);
+    Table table(3);
+    table.Add({0, 0}, 9);
+    table.Add({1, 1}, 8);
+    table.Add({2, 2}, table.At({0, 0}));
+    EXPECT_EQ(table.GetCapacity(), 6);
+    EXPECT_EQ(table.Get({2, 2}), 9);
+    table.Remove({0, 0});
+    table.Remove({1, 1});
+    EXPECT_EQ(table.GetCapacity(), 3);
+    EXPECT_EQ(table.Get({2, 2}), 9);
+    table.Clear();
+    EXPECT_EQ(table.GetCapacity(), 3);
+    EXPECT_EQ(table.GetCount(), 0);
+}

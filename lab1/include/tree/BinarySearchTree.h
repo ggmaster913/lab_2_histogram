@@ -224,14 +224,17 @@ public:
     int get_height() const { return height(root); }
     // Проверяет наличие корня, например перед запросом минимума и максимума в меню.
     bool is_empty() const override { return !root; }
-    // Отвечает, найден ли ключ, без выдачи внутреннего указателя на узел.
-    bool contains(const T &x) const override { return lookup(x) != nullptr; }
-    // Возвращает ссылку на найденное значение. При отсутствии ключа сообщает об ошибке.
-    const T &find(const T &x) const {
+    // Словарь может проверить наличие ключа и получить запись за один спуск.
+    const T *try_find(const T &x) const {
         auto n = lookup(x);
-        if (!n)
+        return n ? &n->value : nullptr;
+    }
+    bool contains(const T &x) const override { return try_find(x) != nullptr; }
+    const T &find(const T &x) const {
+        const T *value = try_find(x);
+        if (!value)
             throw std::out_of_range("Ключ не найден");
-        return n->value;
+        return *value;
     }
 
     // Вставляет новый ключ, сбрасывает прошивку и обновляет дерево. Для дубликата возвращает false.

@@ -16,7 +16,7 @@ class HashDictionary : public IDictionary<Key, Value> {
     };
 
     using Bucket = std::list<Entry>;
-    static constexpr int startCapacity = 8;
+    int startCapacity;
 
     std::vector<Bucket> buckets;
     int count = 0;
@@ -39,7 +39,12 @@ class HashDictionary : public IDictionary<Key, Value> {
     }
 
 public:
-    HashDictionary() : buckets(startCapacity) {}
+    explicit HashDictionary(int initialCapacity = 8) : startCapacity(initialCapacity) {
+        if (initialCapacity < 1) {
+            throw std::invalid_argument("Нужно хотя бы одно место в хеш-таблице");
+        }
+        buckets.resize(initialCapacity);
+    }
 
     int GetCount() const override {
         return count;
@@ -49,28 +54,28 @@ public:
         return static_cast<int>(buckets.size());
     }
 
-    bool ContainsKey(const Key& key) const override {
-        int index = BucketIndex(key, GetCapacity());
-        for (const Entry& entry : buckets[index]) {
-            if (entry.key == key) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    Value& At(const Key& key) override {
+    Value* TryGet(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         for (Entry& entry : buckets[index]) {
             if (entry.key == key) {
-                return entry.value;
+                return &entry.value;
             }
         }
-        throw std::out_of_range("Ключ не найден");
+        return nullptr;
+    }
+
+    const Value* TryGet(const Key& key) const override {
+        int index = BucketIndex(key, GetCapacity());
+        for (const Entry& entry : buckets[index]) {
+            if (entry.key == key) {
+                return &entry.value;
+            }
+        }
+        return nullptr;
     }
 
     void Add(const Key& key, const Value& value) override {
-        if (ContainsKey(key)) {
+        if (TryGet(key)) {
             throw std::invalid_argument("Ключ уже есть в словаре");
         }
         // Копируем пару до перестройки на случай, если value взято из этой таблицы.

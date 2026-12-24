@@ -30,9 +30,13 @@ struct Settings {
     int minAge;
     int maxAge;
     int width;
+    // Только для ручного разбиения. Последняя граница хранится исключённой.
+    std::vector<int> boundaries{};
 };
 
-std::vector<Interval> MakeGroups(Settings settings);
-int BuildHistogram(const Sequence<int>& ages, Settings settings, IDictionary<Interval, int>& counts);
+Settings CustomSettings(std::vector<int> boundaries, bool includeLast);
+
+std::vector<Interval> MakeGroups(const Settings& settings);
+int BuildHistogram(const Sequence<int>& ages, const Settings& settings, IDictionary<Interval, int>& counts);
 int CountInGroup(const Sequence<int>& ages, Interval group);
 MutableArraySequence<int> GenerateAges(int count, int minAge, int maxAge, unsigned seed);

@@ -47,4 +47,10 @@ if(BUILD_TESTING)
     target_link_libraries(lab_tests PRIVATE lab_core GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(lab_tests DISCOVERY_MODE PRE_TEST)
+
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-report")
+    add_test(NAME Benchmark.CurrentListAndCsv
+        COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:lab2>
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_test.cmake"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-report")
 endif()

@@ -4,15 +4,48 @@
 #include <random>
 #include <stdexcept>
 
-std::vector<Interval> MakeGroups(Settings settings) {
+static void CheckBoundaries(const std::vector<int>& boundaries, bool includeLast) {
+    if (boundaries.size() < 2 || boundaries.front() < 0 ||
+        boundaries.back() > (includeLast ? 120 : 121)) {
+        throw std::invalid_argument("Нужны хотя бы две границы от 0 до 120. Исключённый конец может быть 121.");
+    }
+    for (std::size_t i = 1; i < boundaries.size(); ++i) {
+        if (boundaries[i] <= boundaries[i - 1]) {
+            throw std::invalid_argument("Границы должны строго возрастать");
+        }
+    }
+}
+
+Settings CustomSettings(std::vector<int> boundaries, bool includeLast) {
+    CheckBoundaries(boundaries, includeLast);
+    // Включить 28 равносильно тому, чтобы остановиться перед 29.
+    if (includeLast) {
+        ++boundaries.back();
+    }
+    return {boundaries.front(), boundaries.back() - 1, 0, boundaries};
+}
+
+std::vector<Interval> MakeGroups(const Settings& settings) {
     if (settings.minAge < 0 || settings.maxAge > 120 || settings.minAge > settings.maxAge) {
         throw std::invalid_argument("Нужен диапазон возрастов внутри 0–120 лет");
     }
+    std::vector<Interval> groups;
+    const auto& bounds = settings.boundaries;
+    if (!bounds.empty()) {
+        CheckBoundaries(bounds, false);
+        if (bounds.front() != settings.minAge || bounds.back() != settings.maxAge + 1) {
+            throw std::invalid_argument("Границы не соответствуют диапазону");
+        }
+        for (std::size_t i = 1; i < bounds.size(); ++i) {
+            groups.push_back({bounds[i - 1], bounds[i] - 1});
+        }
+        return groups;
+    }
+
     if (settings.width < 1 || settings.width > 121) {
         throw std::invalid_argument("Ширина группы должна быть от 1 до 121");
     }
 
-    std::vector<Interval> groups;
     for (int first = settings.minAge; first <= settings.maxAge; first += settings.width) {
         int last = std::min(first + settings.width - 1, settings.maxAge);
         groups.push_back({first, last});
@@ -20,7 +53,7 @@ std::vector<Interval> MakeGroups(Settings settings) {
     return groups;
 }
 
-int BuildHistogram(const Sequence<int>& ages, Settings settings, IDictionary<Interval, int>& counts) {
+int BuildHistogram(const Sequence<int>& ages, const Settings& settings, IDictionary<Interval, int>& counts) {
     const auto groups = MakeGroups(settings);
     counts.Clear();
     int skipped = 0;
@@ -32,11 +65,19 @@ int BuildHistogram(const Sequence<int>& ages, Settings settings, IDictionary<Int
             continue;
         }
 
-        // Например, при старте 18 и шаге 3 возраст 22 попадает в группу № 1.
-        int number = (age - settings.minAge) / settings.width;
+        int number;
+        if (settings.boundaries.empty()) {
+            number = (age - settings.minAge) / settings.width;
+        } else {
+            // Первая граница строго больше возраста. Слева от неё нужная группа.
+            const auto& bounds = settings.boundaries;
+            auto right = std::upper_bound(bounds.begin(), bounds.end(), age);
+            number = static_cast<int>(right - bounds.begin()) - 1;
+        }
+
         Interval group = groups[number];
-        if (counts.ContainsKey(group)) {
-            ++counts.At(group);
+        if (int* count = counts.TryGet(group)) {
+            ++(*count);
         } else {
             counts.Add(group, 1);
         }

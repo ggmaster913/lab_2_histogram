@@ -29,12 +29,14 @@ public:
         return std::numeric_limits<int>::max();
     }
 
-    bool ContainsKey(const Key& key) const override {
-        return tree.contains(Entry{key});
+    Value* TryGet(const Key& key) override {
+        const Entry* entry = tree.try_find(Entry{key});
+        return entry ? &entry->value : nullptr;
     }
 
-    Value& At(const Key& key) override {
-        return tree.find(Entry{key}).value;
+    const Value* TryGet(const Key& key) const override {
+        const Entry* entry = tree.try_find(Entry{key});
+        return entry ? &entry->value : nullptr;
     }
 
     void Add(const Key& key, const Value& value) override {

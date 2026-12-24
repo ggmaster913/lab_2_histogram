@@ -12,3 +12,4 @@ __pycache__/
 /benchmark.csv
 .env
 .env.*
+/benchmark-current.csv

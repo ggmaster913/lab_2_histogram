@@ -21,10 +21,12 @@ def plot(rows, column, title, unit, folder):
     fig, axes = plt.subplots(1, 3, figsize=(12, 4.6), sharey=True)
     fig.subplots_adjust(left=0.09, right=0.98, bottom=0.26, top=0.78, wspace=0.12)
     fig.suptitle(title, y=0.97, fontsize=17, fontweight="bold")
-    axes[0].set_ylabel(f"Время, {unit} (лог. шкала)")
+    log_scale = all(float(row[column]) > 0 for row in rows)
+    axes[0].set_ylabel(f"Время, {unit}" + (" (лог. шкала)" if log_scale else ""))
     for axis, (order, caption) in zip(axes, orders.items()):
         axis.set_title(caption, pad=9)
-        axis.set_yscale("log")
+        if log_scale:
+            axis.set_yscale("log")
         for method, (label, color, marker) in methods.items():
             values = sorted(
                 (int(row["n"]), float(row[column]))
@@ -50,5 +52,5 @@ if __name__ == "__main__":
     with args.csv_file.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     args.output_directory.mkdir(parents=True, exist_ok=True)
-    plot(rows, "build_ms", "Подсчёт всех 24 групп", "мс", args.output_directory)
+    plot(rows, "build_ms", "Построение гистограммы", "мс", args.output_directory)
     plot(rows, "query_us", "Получение количества для одной группы", "мкс", args.output_directory)
