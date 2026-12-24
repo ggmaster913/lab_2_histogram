@@ -1,0 +1,14 @@
+/build*/
+/.venv/
+__pycache__/
+.DS_Store
+~$*.docx
+/.idea/
+/.vscode/
+/cmake-build-*/
+/output/
+/DEFENSE.md
+/plots/
+/benchmark.csv
+.env
+.env.*
