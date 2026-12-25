@@ -49,84 +49,81 @@ double Stats::Average() const {
     return static_cast<double>(sum) / count;
 }
 
-// Проверяем, что есть хотя бы две границы, они допустимы и строго возрастают.
-static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
-    Interval limits = Limits(byAge);
-    if (bounds.get_size() < 2 || bounds[0] < limits.first ||
-        bounds[bounds.get_size() - 1] > limits.last + (includeLast ? 0 : 1)) {
-        throw std::invalid_argument("Проверьте число границ и пределы показателя");
-    }
-    for (int i = 1; i < bounds.get_size(); ++i) {
-        if (bounds[i] <= bounds[i - 1]) {
-            throw std::invalid_argument("Границы должны строго возрастать");
-        }
-    }
-}
-
-// Приводим ручные границы к единому правилу — последняя точка уже за диапазоном.
-Settings CustomSettings(DynamicArray<int> bounds, bool includeLast, bool byAge) {
-    CheckBoundaries(bounds, includeLast, byAge);
-    int& end = bounds[bounds.get_size() - 1];
-    if (includeLast) ++end;  // Включить 28 равносильно остановке перед 29.
-    return {bounds[0], end - 1, 0, bounds, byAge};
-}
-
-// Строим интервалы по границам или по шагу. Последний интервал может быть короче.
-DynamicArray<Interval> MakeGroups(const Settings& settings) {
-    Interval limits = Limits(settings.byAge);
-    if (settings.minValue < limits.first || settings.maxValue > limits.last ||
-        settings.minValue > settings.maxValue) {
+// FIXED Формируем начала групп один раз по заданному шагу.
+Settings::Settings(int first, int last, int step, bool age)
+    : uniform(true), byAge(age) {
+    Interval limits = Limits(age);
+    if (first < limits.first || first > last || last > limits.last)
         throw std::invalid_argument("Некорректный диапазон");
-    }
-    DynamicArray<Interval> groups;
-    const DynamicArray<int>& bounds = settings.boundaries;
-    if (bounds.get_size() != 0) {
-        CheckBoundaries(bounds, false, settings.byAge);
-        if (bounds[0] != settings.minValue || bounds[bounds.get_size() - 1] != settings.maxValue + 1) {
-            throw std::invalid_argument("Границы не соответствуют диапазону");
-        }
-        for (int i = 1; i < bounds.get_size(); ++i) {
-            groups.append({bounds[i - 1], bounds[i] - 1});
-        }
-    } else {
-        if (settings.width < 1 || settings.width > limits.last - limits.first + 1) {
-            throw std::invalid_argument("Некорректная ширина группы");
-        }
-        for (int first = settings.minValue; first <= settings.maxValue; first += settings.width) {
-            groups.append({first, std::min(first + settings.width - 1, settings.maxValue)});
-        }
-    }
-    return groups;
+    if (step < 1 || step > limits.last - limits.first + 1)
+        throw std::invalid_argument("Некорректная ширина группы");
+    bounds.reserve((last - first) / step + 2);
+    for (int start = first; start <= last; start += step) bounds.append(start);
+    bounds.append(last);
 }
 
-// Для равного шага находим номер делением, для своих границ — двоичным поиском.
-// Вне диапазона возвращаем −1. Настройки уже проверены в MakeGroups.
+// FIXED Проверяем пользовательские границы до преобразования конца диапазона.
+static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool age) {
+    const int size = bounds.get_size() - 1;
+    Interval limits = Limits(age);
+    if (size < 1 || bounds[0] < limits.first || bounds[size] > limits.last + !includeLast)
+        throw std::invalid_argument("Проверьте число границ и пределы показателя");
+    for (int i = 1; i <= size; ++i) {
+        if (bounds[i] <= bounds[i - 1])
+            throw std::invalid_argument("Границы должны строго возрастать");
+    }
+}
+
+// FIXED Сохраняем включённый конец диапазона.
+Settings::Settings(const DynamicArray<int>& boundaries, bool includeLast, bool age)
+    : bounds(boundaries), uniform(false), byAge(age) {
+    CheckBoundaries(bounds, includeLast, age);
+    if (!includeLast) --bounds[Size()];
+}
+
+// FIXED Передаём проверку границ конструктору Settings.
+Settings CustomSettings(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
+    return Settings(bounds, includeLast, byAge);
+}
+
+// FIXED Вычисляем конец отрезка по следующему началу или концу диапазона.
+Interval Settings::Group(int i) const {
+    if (i < 0 || i >= Size()) throw std::out_of_range("Нет такой группы");
+    return {First(i), i + 1 == Size() ? Last() : First(i + 1) - 1};
+}
+
+// FIXED Собираем полные интервалы только по явному запросу.
+DynamicArray<Interval> MakeGroups(const Settings& settings) {
+    DynamicArray<Interval> result;
+    for (int i = 0; i < settings.Size(); ++i) result.append(settings.Group(i));
+    return result;
+}
+
+// FIXED Ищем по началам групп, сохранив вызов GroupNumber(value, settings).
 int GroupNumber(int value, const Settings& settings) {
-    if (value < settings.minValue || value > settings.maxValue) return -1;
-    const DynamicArray<int>& bounds = settings.boundaries;
-    if (bounds.get_size() == 0) {
-        if (settings.width <= 0) throw std::invalid_argument("Шаг должен быть положительным");
-        return (value - settings.minValue) / settings.width;
-    }
-    // Первая граница выше значения завершает группу. Её начало на одну позицию левее.
-    const int* right = std::upper_bound(bounds.begin(), bounds.end(), value);
-    return static_cast<int>(right - bounds.begin()) - 1;
+    if (value < settings.First(0) || value > settings.Last()) return -1;
+    if (settings.IsUniform()) return (value - settings.First(0)) / settings.Step();
+    // Последнее число задаёт конец диапазона и в поиске по началам не участвует.
+    const int* begin = settings.bounds.begin();
+    const int* right = std::upper_bound(begin, begin + settings.Size(), value);
+    return static_cast<int>(right - begin) - 1;
 }
 
+// FIXED В промежуточной записи хранится только начало группы.
 struct Observation {
-    Interval key;
+    int key;
     Stats stats;
 };
 
-// Map. Каждый учтённый человек даёт одну пару «интервал, статистика одного значения».
+// FIXED Map записывает начало группы и статистику наблюдения.
 static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
-                                          const Settings& settings, const DynamicArray<Interval>& keys) {
+                                          const Settings& settings) {
     DynamicArray<Observation> pairs;
     pairs.reserve(people.get_length());
     for (int i = 0; i < people.get_length(); ++i) {
         int value = ValueOf(people.get(i), settings.byAge);
         int number = GroupNumber(value, settings);
-        if (number >= 0) pairs.append({keys[number], {1, value, value, value}});
+        if (number >= 0) pairs.append({settings.First(number), {1, value, value, value}});
     }
     return pairs;
 }
@@ -138,13 +135,11 @@ static void ReduceGroups(const DynamicArray<Observation>& pairs, Groups& groups)
     }
 }
 
-// Создаём все группы заранее, чтобы на гистограмме остались и пустые интервалы.
-// Map распределяет людей, Reduce обновляет статистику. Возвращаем число пропусков.
+// FIXED Создаём пустые группы по началам без массива интервалов.
 int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups) {
-    const DynamicArray<Interval> keys = MakeGroups(settings);
     groups.Clear();
-    for (Interval key : keys) groups.Add(key, Stats{});
-    const DynamicArray<Observation> pairs = MapPeople(people, settings, keys);
+    for (int i = 0; i < settings.Size(); ++i) groups.Add(settings.First(i), Stats{});
+    const DynamicArray<Observation> pairs = MapPeople(people, settings);
     ReduceGroups(pairs, groups);
     return people.get_length() - pairs.get_size();
 }
@@ -163,24 +158,24 @@ Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byA
     return result;
 }
 
-// Для каждой группы заново проходим список. Это контрольный подсчёт за O(N · G).
+// FIXED Восстанавливаем один отрезок для каждого прохода по списку.
 DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
     DynamicArray<Stats> result;
-    for (Interval key : MakeGroups(settings)) {
-        result.append(CountInGroup(people, key, settings.byAge));
+    for (int i = 0; i < settings.Size(); ++i) {
+        result.append(CountInGroup(people, settings.Group(i), settings.byAge));
     }
     return result;
 }
 
-// Проверяем каждую группу и равенство «учтено + пропущено = всего участников».
-void Verify(const Groups& groups, const DynamicArray<Interval>& keys, const DynamicArray<Stats>& expected,
+// FIXED Сверяем статистику по левым границам из Settings.
+void Verify(const Groups& groups, const Settings& settings, const DynamicArray<Stats>& expected,
             int total, int skipped) {
-    if (keys.get_size() != expected.get_size() || groups.GetCount() != keys.get_size()) {
+    if (settings.Size() != expected.get_size() || groups.GetCount() != settings.Size()) {
         throw std::logic_error("Число групп не совпало");
     }
     int included = 0;
-    for (int i = 0; i < keys.get_size(); ++i) {
-        if (groups.Get(keys[i]) != expected[i]) throw std::logic_error("Статистика не совпала с перебором");
+    for (int i = 0; i < settings.Size(); ++i) {
+        if (groups.Get(settings.First(i)) != expected[i]) throw std::logic_error("Статистика не совпала с перебором");
         included += expected[i].count;
     }
     if (included + skipped != total) throw std::logic_error("Число пропусков не совпало");

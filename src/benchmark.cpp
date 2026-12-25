@@ -48,50 +48,49 @@ struct Measurements {
     }
 };
 
+// FIXED Храним номера групп вместо пар границ.
 struct Experiment {
     const People& people;
     const Settings& settings;
-    DynamicArray<Interval> keys;
     DynamicArray<Stats> expected;
-    DynamicArray<Interval> queries;
+    DynamicArray<int> queries; // номера групп
     DynamicArray<int> answers;
 
-    // Заранее готовим одинаковые запросы и контрольные ответы для всех способов подсчёта.
+    // FIXED Выбираем номера из диапазона Settings::Size().
     Experiment(const People& input, const Settings& config, int count)
-        : people(input), settings(config), keys(MakeGroups(config)), expected(ScanAll(input, config)),
+        : people(input), settings(config), expected(ScanAll(input, config)),
           queries(count), answers(count) {
         std::mt19937 random(seed);
-        std::uniform_int_distribution<int> choose(0, keys.get_size() - 1);
+        std::uniform_int_distribution<int> choose(0, settings.Size() - 1);
         for (int i = 0; i < count; ++i) {
             int index = choose(random);
-            queries[i] = keys[index];
+            queries[i] = index;
             answers[i] = expected[index].count;
         }
     }
 
-    // Измеряем всю серию успешных запросов. Ответы сверяем уже после остановки таймера.
-    // Если словарь не передан, для каждого запроса используем прямой подсчёт.
+    // FIXED Для словаря берём начало, для перебора восстанавливаем отрезок.
     double TimeQueries(const Groups* groups) const {
         DynamicArray<int> actual(queries.get_size());
         Clock::time_point start = Clock::now();
         if (groups) {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = groups->Get(queries[i]).count;
+                actual[i] = groups->Get(settings.First(queries[i])).count;
         } else {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = CountInGroup(people, queries[i], settings.byAge).count;
+                actual[i] = CountInGroup(people, settings.Group(queries[i]), settings.byAge).count;
         }
         double us = Elapsed(start);
         if (actual != answers) throw std::logic_error("Ошибка при поиске группы");
         return us;
     }
 
-    // Раздельно измеряем построение гистограммы и поиск по готовому словарю.
+    // FIXED Передаём в Verify настройки вместо массива ключей.
     Timing Measure(Groups& groups) const {
         Clock::time_point start = Clock::now();
         int skipped = BuildHistogram(people, settings, groups);
         double build = Elapsed(start);
-        Verify(groups, keys, expected, people.get_length(), skipped);
+        Verify(groups, settings, expected, people.get_length(), skipped);
         // Каждый запрос читает количество людей в одной группе.
         double lookup = TimeQueries(&groups);
         return {build, lookup};
@@ -123,16 +122,16 @@ void WriteHeader(std::ostream& csv) {
            "queries,build_us,lookup_us\n";
 }
 
-// Записываем условия опыта и оба времени одного запуска в микросекундах.
+// FIXED Восстанавливаем шаг и исключённый конец для прежнего формата CSV.
 void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::string& algorithm, Timing t) {
     const Settings& cfg = exp.settings;
-    csv << exp.people.get_length() << ',' << exp.keys.get_size() << ','
-        << (cfg.byAge ? "age" : "height") << ',' << cfg.minValue << ',' << cfg.maxValue << ',';
-    if (cfg.boundaries.get_size() == 0) csv << cfg.width;
+    csv << exp.people.get_length() << ',' << cfg.Size() << ','
+        << (cfg.byAge ? "age" : "height") << ',' << cfg.First(0) << ',' << cfg.Last() << ',';
+    if (cfg.IsUniform()) csv << cfg.Step();
     csv << ',';
-    for (int i = 0; i < cfg.boundaries.get_size(); ++i) {
+    for (int i = 0; !cfg.IsUniform() && i <= cfg.Size(); ++i) {
         if (i > 0) csv << ' ';
-        csv << cfg.boundaries[i];
+        csv << (i == cfg.Size() ? cfg.Last() + 1 : cfg.First(i));
     }
     csv << ",input," << seed << ',' << run << ',' << (run % 2 ? "AVL" : "Hash") << ',' << algorithm
         << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
@@ -146,7 +145,7 @@ void MeasureRun(const Experiment& exp, int run, std::ostream* rawCsv,
     if (rawCsv) WriteRun(*rawCsv, exp, run, name, t);
 }
 
-// Чередуем порядок словарей, чтобы ни один из них не запускался первым во всех повторах.
+// FIXED Число групп для отчёта берём из настроек.
 Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
     Measurements avl, hash;
     for (int run = 1; run <= repeats; ++run) {
@@ -161,7 +160,7 @@ Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};
-    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.keys.get_size()
+    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.settings.Size()
               << ", медианы " << repeats << " повторов (мкс). Построение / " << exp.queries.get_size()
               << " запросов\n  AVL  " << result.avl.buildUs << " / " << result.avl.lookupUs
               << "\n  Hash " << result.hash.buildUs << " / " << result.hash.lookupUs << '\n';

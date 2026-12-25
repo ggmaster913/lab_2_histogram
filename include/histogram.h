@@ -14,35 +14,38 @@ struct Participant {
     bool operator==(const Participant&) const = default;
 };
 
+// FIXED Оставили обе границы для вывода и проверки.
 struct Interval {
     int first;
     int last;
 
-    // Интервалы равны, только если совпадают обе границы.
     bool operator==(const Interval&) const = default;
-    // Для дерева сравниваем сначала начала интервалов, при равенстве — концы.
-    bool operator<(const Interval& other) const {
-        if (first != other.first) return first < other.first;
-        return last < other.last;
-    }
 };
 
+// FIXED Хешируем только левую границу.
 struct IntervalHash {
-    // Нумеруем интервалы по правой границе, затем по левой. Нумерация начинается с 1.
-    std::size_t operator()(Interval group) const {
-        const std::size_t first = group.first;
-        const std::size_t last = group.last;
-        const std::size_t before = last * (last + 1) / 2;
-        return before + first + 1;
+    std::size_t operator()(int first) const {
+        return static_cast<std::size_t>(first) + 1;
     }
 };
 
-struct Settings {
-    int minValue;
-    int maxValue;
-    int width;
-    DynamicArray<int> boundaries{}; // только свои границы, последняя исключена
-    bool byAge = true; // true — по возрасту, false — по росту.
+// FIXED Храним начала групп и один конец вместо отдельных полей диапазона и шага.
+class Settings {
+    // Начала групп и один включённый конец всего диапазона.
+    DynamicArray<int> bounds;
+    bool uniform;
+public:
+    bool byAge;
+    Settings(int first, int last, int step, bool byAge = true);
+    Settings(const DynamicArray<int>& boundaries, bool includeLast, bool byAge);
+
+    int Size() const { return bounds.get_size() - 1; }
+    int First(int i) const { return bounds.get(i); }
+    int Last() const { return bounds[Size()]; }
+    bool IsUniform() const { return uniform; }
+    int Step() const { return Size() == 1 ? Last() - First(0) + 1 : First(1) - First(0); }
+    Interval Group(int i) const;
+    friend int GroupNumber(int value, const Settings& settings);
 };
 
 struct Stats {
@@ -60,9 +63,10 @@ struct Stats {
 };
 
 using People = MutableArraySequence<Participant>;
-using Groups = IDictionary<Interval, Stats>;
-using AvlGroups = AvlDictionary<Interval, Stats>;
-using HashGroups = HashDictionary<Interval, Stats, IntervalHash>;
+// FIXED Ключом обоих словарей стало начало группы.
+using Groups = IDictionary<int, Stats>;
+using AvlGroups = AvlDictionary<int, Stats>;
+using HashGroups = HashDictionary<int, Stats, IntervalHash>;
 
 // Выбираем возраст или рост из одной записи.
 int ValueOf(const Participant& person, bool byAge);
@@ -70,11 +74,11 @@ int ValueOf(const Participant& person, bool byAge);
 Interval Limits(bool byAge);
 // Создаём список участников. Зерно позволяет повторить опыт на тех же данных.
 People Generate(int count, int minAge, int maxAge, unsigned seed);
-// Подготавливаем заданные вручную границы с учётом последнего значения.
-Settings CustomSettings(DynamicArray<int> boundaries, bool includeLast, bool byAge = true);
-// Строим упорядоченный список интервалов с включёнными концами.
+// FIXED Передаём границы по константной ссылке.
+Settings CustomSettings(const DynamicArray<int>& boundaries, bool includeLast, bool byAge = true);
+// FIXED Полный список отрезков создаётся по запросу.
 DynamicArray<Interval> MakeGroups(const Settings& settings);
-// Возвращаем номер группы с нуля или −1 для значения вне диапазона.
+// FIXED Ищем номер по началам групп, исключая конечную точку из поиска.
 int GroupNumber(int value, const Settings& settings);
 // Заполняем выбранный словарь и возвращаем число пропущенных участников.
 int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups);
@@ -82,6 +86,6 @@ int BuildHistogram(const Sequence<Participant>& people, const Settings& settings
 Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byAge);
 // Получаем контрольные результаты в порядке следования интервалов.
 DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
-// Сверяем записи словаря и количество пропусков с результатом перебора.
-void Verify(const Groups& groups, const DynamicArray<Interval>& keys, const DynamicArray<Stats>& expected,
+// FIXED Получаем ключи из настроек.
+void Verify(const Groups& groups, const Settings& settings, const DynamicArray<Stats>& expected,
             int total, int skipped);

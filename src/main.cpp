@@ -55,13 +55,13 @@ People ReadGeneration() {
     return Generate(count, first, last, seed);
 }
 
-// Задаём диапазон и одинаковый шаг для выбранного показателя.
+// FIXED Передаём шаг конструктору разбиения.
 Settings ReadSettings(bool byAge) {
     Interval limits = Limits(byAge);
     int first = ReadNumber("Нижняя граница: ", limits.first, limits.last);
     int last = ReadNumber("Верхняя граница: ", first, limits.last);
     int width = ReadNumber("Шаг: ", 1, limits.last - limits.first + 1);
-    return {first, last, width, {}, byAge};
+    return {first, last, width, byAge};
 }
 
 // Читаем свои границы из одной строки и уточняем, включать ли последнюю точку.
@@ -104,10 +104,9 @@ std::string Label(Interval group) {
     return std::to_string(group.first) + "–" + std::to_string(group.last);
 }
 
-// Показываем по 100 участников. В режиме пояснения выводим группу или причину пропуска.
+// FIXED Вычисляем границы только при выводе группы.
 void ShowPeople(const People& people, const Settings& settings, bool explain) {
     if (people.is_empty()) std::cout << "Список пуст.\n";
-    DynamicArray<Interval> keys = MakeGroups(settings);
     for (int i = 0; i < people.get_length(); ++i) {
         if (i > 0 && i % 100 == 0 && !ReadNumber("Показать ещё? 1 — да, 0 — нет: ", 0, 1)) break;
         const Participant& person = people.get(i);
@@ -117,27 +116,26 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
             int number = GroupNumber(value, settings);
             std::cout << " | " << value << " → ";
             if (number < 0) std::cout << "вне диапазона";
-            else std::cout << "группа № " << number << " → " << Label(keys[number]);
+            else std::cout << "группа № " << number << " → " << Label(settings.Group(number));
         }
         std::cout << '\n';
     }
 }
 
-// Строим гистограмму, сверяем её с перебором и печатаем группы по возрастанию.
+// FIXED Читаем статистику по началу группы.
 void ShowHistogram(const People& people, const Settings& settings, Groups& groups) {
     int skipped = BuildHistogram(people, settings, groups);
-    DynamicArray<Interval> keys = MakeGroups(settings);
-    Verify(groups, keys, ScanAll(people, settings), people.get_length(), skipped);
+    Verify(groups, settings, ScanAll(people, settings), people.get_length(), skipped);
     int maximum = 0;
-    for (Interval key : keys) maximum = std::max(maximum, groups.Get(key).count);
+    for (int i = 0; i < settings.Size(); ++i) maximum = std::max(maximum, groups.Get(settings.First(i)).count);
     // Округляем вверх, чтобы даже самая длинная полоса занимала не больше 40 символов.
     int scale = std::max(1, (maximum + 39) / 40);
     std::cout << (settings.byAge ? "Возраст, лет" : "Рост, см")
               << " | 1 # = до " << scale << " чел.\n"
               << "Группа    Человек    Сумма   Мин.   Макс.   Среднее   Гистограмма\n";
-    for (Interval key : keys) {
-        const Stats& stats = groups.Get(key);
-        std::cout << std::left << std::setw(12) << Label(key) << std::right
+    for (int i = 0; i < settings.Size(); ++i) {
+        const Stats& stats = groups.Get(settings.First(i));
+        std::cout << std::left << std::setw(12) << Label(settings.Group(i)) << std::right
                   << std::setw(7) << stats.count << std::setw(9) << stats.sum;
         if (stats.count == 0) {
             std::cout << "      —       —         —\n";
@@ -163,15 +161,15 @@ void ChooseDictionary(const People& people, const Settings& settings) {
     }
 }
 
-// Обрабатываем команды меню. Список участников и настройки сохраняются между командами.
+// FIXED Получаем пределы и шаг через методы Settings.
 void Menu() {
     People people;
     Settings settings{18, 28, 3};
     while (true) {
         std::cout << "\nУчастников: " << people.get_length()
                   << (settings.byAge ? " | Возраст, лет: " : " | Рост, см: ")
-                  << Label({settings.minValue, settings.maxValue})
-                  << (settings.boundaries.get_size() == 0 ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
+                  << Label({settings.First(0), settings.Last()})
+                  << (settings.IsUniform() ? " | Шаг: " + std::to_string(settings.Step()) : " | Свои границы")
                   << "\n 1. Демонстрация на AVL\n 2. Ввести участников вручную\n 3. Сгенерировать участников\n"
                      " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
                      " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
@@ -201,7 +199,7 @@ void Menu() {
                 case 10: RunSeries("series.csv", "series.svg"); break;
                 case 11:
                     settings = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
-                        ? Settings{18, 28, 3} : Settings{140, 210, 10, {}, false};
+                        ? Settings{18, 28, 3} : Settings{140, 210, 10, false};
                     break;
                 case 12: settings = ReadCustomSettings(settings.byAge); break;
             }

@@ -178,11 +178,11 @@ class Window : public QWidget {
         return metric->currentIndex() == 0;
     }
 
-    // Собираем настройки для общего алгоритма гистограммы.
+    // FIXED Создаём разбиение из значений полей формы.
     Settings settings() const {
         const bool byAge = ageSelected();
         if (mode->currentIndex() == 0)
-            return {low->value(), high->value(), widthBox->value(), {}, byAge};
+            return {low->value(), high->value(), widthBox->value(), byAge};
         DynamicArray<int> values;
         for (const QString& token : bounds->text().simplified().split(' ', Qt::SkipEmptyParts)) {
             bool ok;
@@ -193,7 +193,7 @@ class Window : public QWidget {
         return CustomSettings(values, includeLast->isChecked(), byAge);
     }
 
-    // Строим и проверяем гистограмму так же, как в консоли. При ошибке убираем старые цифры.
+    // FIXED Вычисляем бакет по началу группы и восстанавливаем подпись.
     bool refresh() {
         try {
             Settings cfg = settings();
@@ -202,17 +202,16 @@ class Window : public QWidget {
             AvlGroups tree;
             Groups& groups = hash ? static_cast<Groups&>(table) : static_cast<Groups&>(tree);
             int skipped = BuildHistogram(people, cfg, groups);
-            DynamicArray<Interval> keys = MakeGroups(cfg);
-            Verify(groups, keys, ScanAll(people, cfg), people.get_length(), skipped);
+            Verify(groups, cfg, ScanAll(people, cfg), people.get_length(), skipped);
             rows->setRowCount(0);
-            rows->setRowCount(keys.get_size());
+            rows->setRowCount(cfg.Size());
             rows->setColumnHidden(6, !hash);
-            for (int i = 0; i < keys.get_size(); ++i) {
-                const Stats& s = groups.Get(keys[i]);
-                QStringList cells{label(keys[i]), QString::number(s.count), QString::number(s.sum),
+            for (int i = 0; i < cfg.Size(); ++i) {
+                const Stats& s = groups.Get(cfg.First(i));
+                QStringList cells{label(cfg.Group(i)), QString::number(s.count), QString::number(s.sum),
                     s.count ? QString::number(s.minimum) : "—", s.count ? QString::number(s.maximum) : "—",
                     s.count ? QString::number(s.Average(), 'f', 2).replace('.', ',') : "—"};
-                if (hash) cells << QString::number(IntervalHash{}(keys[i]) % table.GetCapacity());
+                if (hash) cells << QString::number(IntervalHash{}(cfg.First(i)) % table.GetCapacity());
                 for (int j = 0; j < cells.size(); ++j) {
                     QTableWidgetItem* item = new QTableWidgetItem(cells[j]);
                     item->setTextAlignment(Qt::AlignCenter);
@@ -221,10 +220,10 @@ class Window : public QWidget {
             }
             caption->setText(cfg.byAge ? "Распределение по возрасту, лет" : "Распределение по росту, см");
             summary->setText(QString("Участников  %1      Учтено  %2      Вне диапазона  %3      Групп  %4")
-                .arg(people.get_length()).arg(people.get_length()-skipped).arg(skipped).arg(keys.get_size()));
+                .arg(people.get_length()).arg(people.get_length()-skipped).arg(skipped).arg(cfg.Size()));
             status->setText(hash ? QString("Проверено перебором   ·   Бакетов  %1").arg(table.GetCapacity())
                                  : "Проверено перебором   ·   АВЛ-дерево");
-            plot->setMinimumWidth(70 + keys.get_size() * 78);
+            plot->setMinimumWidth(70 + cfg.Size() * 78);
             scroll->horizontalScrollBar()->setValue(0);
             plot->update();
             return true;
@@ -274,7 +273,7 @@ class Window : public QWidget {
         plot->update();
     }
 
-    // В примере возраст 31 выходит за диапазон, а две группы попадают в бакет 2.
+    // FIXED Убрали пример коллизии для старого хеша.
     void demo() {
         const Participant data[] = {{18,165},{20,172},{20,180},{21,170},{26,190},{27,177},{31,182}};
         people = People(data, 7);
