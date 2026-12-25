@@ -13,6 +13,7 @@
 #include <QtWidgets/QTableWidget>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QDialog>
+#include <QtWidgets/QInputDialog>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QFormLayout>
@@ -163,6 +164,8 @@ public:
 
 class Window : public QWidget {
     People people;
+    // FIXED Окно сохраняет рассчитанную гистограмму между событиями.
+    std::optional<NumericHistogram> current;
     QComboBox *metric = new QComboBox, *method = new QComboBox, *mode = new QComboBox;
     QSpinBox *low = number(0,120,18), *high = number(0,120,28), *widthBox = number(1,121,3);
     QLineEdit* bounds = new QLineEdit("18 21 27 28");
@@ -193,25 +196,24 @@ class Window : public QWidget {
         return CustomSettings(values, includeLast->isChecked(), byAge);
     }
 
-    // FIXED Вычисляем бакет по началу группы и восстанавливаем подпись.
+    // FIXED Окно получает статистику и пропуски от объекта гистограммы.
     bool refresh() {
         try {
             Settings cfg = settings();
             const bool hash = method->currentIndex() == 0;
-            HashGroups table;
-            AvlGroups tree;
-            Groups& groups = hash ? static_cast<Groups&>(table) : static_cast<Groups&>(tree);
-            int skipped = BuildHistogram(people, cfg, groups);
-            Verify(groups, cfg, ScanAll(people, cfg), people.get_length(), skipped);
+            auto& histogram = current.emplace(hash ? Storage::Hash : Storage::Avl, NumericRule{cfg});
+            histogram.BuildHistogram(people);
+            Verify(histogram, ScanAll(people, cfg), people.get_length());
+            int skipped = histogram.Skipped();
             rows->setRowCount(0);
             rows->setRowCount(cfg.Size());
             rows->setColumnHidden(6, !hash);
             for (int i = 0; i < cfg.Size(); ++i) {
-                const Stats& s = groups.Get(cfg.First(i));
+                const Stats& s = histogram.GetStats(histogram.GetGroup(i));
                 QStringList cells{label(cfg.Group(i)), QString::number(s.count), QString::number(s.sum),
                     s.count ? QString::number(s.minimum) : "—", s.count ? QString::number(s.maximum) : "—",
                     s.count ? QString::number(s.Average(), 'f', 2).replace('.', ',') : "—"};
-                if (hash) cells << QString::number(IntervalHash{}(cfg.First(i)) % table.GetCapacity());
+                if (auto bucket = histogram.GetBucket(cfg.First(i))) cells << QString::number(*bucket);
                 for (int j = 0; j < cells.size(); ++j) {
                     QTableWidgetItem* item = new QTableWidgetItem(cells[j]);
                     item->setTextAlignment(Qt::AlignCenter);
@@ -221,13 +223,14 @@ class Window : public QWidget {
             caption->setText(cfg.byAge ? "Распределение по возрасту, лет" : "Распределение по росту, см");
             summary->setText(QString("Участников  %1      Учтено  %2      Вне диапазона  %3      Групп  %4")
                 .arg(people.get_length()).arg(people.get_length()-skipped).arg(skipped).arg(cfg.Size()));
-            status->setText(hash ? QString("Проверено перебором   ·   Бакетов  %1").arg(table.GetCapacity())
+            status->setText(hash ? QString("Проверено перебором   ·   Бакетов  %1").arg(histogram.GetCapacity())
                                  : "Проверено перебором   ·   АВЛ-дерево");
             plot->setMinimumWidth(70 + cfg.Size() * 78);
             scroll->horizontalScrollBar()->setValue(0);
             plot->update();
             return true;
         } catch (const std::exception& error) {
+            current.reset();
             rows->setRowCount(0);
             plot->update();
             caption->setText("Проверьте параметры");
@@ -322,6 +325,36 @@ class Window : public QWidget {
             widthBox->setValue(std::max(1,(last->value()-first->value()+10)/10));
         }
         refresh();
+    }
+
+    // FIXED Отдельный пример строковых групп использует тот же выбор словаря.
+    void surnames() {
+        bool ok = false;
+        QString input = QInputDialog::getMultiLineText(this, "Группировка по фамилии",
+            "По одной фамилии на строку", "Петров\nИванов\nИванов", &ok);
+        if (!ok) return;
+        MutableArraySequence<NamedPerson> names;
+        for (const QString& line : input.split('\n')) {
+            QString name = line.trimmed();
+            if (!name.isEmpty()) names.append({name.toStdString()});
+        }
+        auto histogram = BySurname(method->currentIndex() == 0 ? Storage::Hash : Storage::Avl);
+        histogram.BuildHistogram(names);
+        QDialog dialog(this);
+        dialog.setWindowTitle("Частоты фамилий");
+        auto layout = new QVBoxLayout(&dialog);
+        auto output = new QPlainTextEdit;
+        output->setReadOnly(true);
+        layout->addWidget(output);
+        output->appendPlainText(QString("Разных фамилий: %1").arg(histogram.GetCount()));
+        for (int i = 0; i < histogram.GetCount(); ++i) {
+            auto key = histogram.GetGroup(i);
+            int n = histogram.GetStats(key).count;
+            output->appendPlainText(QString::fromStdString(key) + " — " + QString::number(n)
+                                    + "  " + QString(std::min(n, 40), QChar('#')));
+        }
+        dialog.resize(480, 320);
+        dialog.exec();
     }
 
     // Сравниваем словари на текущих данных и предлагаем сохранить исходные замеры.
@@ -441,6 +474,9 @@ public:
         QPushButton* compareButton = new QPushButton("Сравнить словари");
         form->addWidget(apply);
         form->addWidget(compareButton);
+        auto names = new QPushButton("Частоты фамилий");
+        form->addWidget(names);
+        connect(names, &QPushButton::clicked, this, &Window::surnames);
         QWidget* right = new QWidget;
         right->setObjectName("panel");
         body->addWidget(right,1);

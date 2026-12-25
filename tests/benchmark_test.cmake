@@ -40,3 +40,13 @@ foreach(size 1000 10000 25000 50000 100000)
         endforeach()
     endforeach()
 endforeach()
+
+# FIXED Сверяем консольную группировку фамилий на обоих словарях.
+foreach(method 1 2)
+    file(WRITE "names.txt" "13\n3\nPetrov\nIvanov\nIvanov\n${method}\n0\n")
+    execute_process(COMMAND "${PROGRAM}" INPUT_FILE "names.txt"
+                    OUTPUT_VARIABLE names RESULT_VARIABLE code TIMEOUT 15)
+    if(NOT code EQUAL 0 OR NOT names MATCHES "Ivanov — 2 ##" OR NOT names MATCHES "Petrov — 1 #")
+        message(FATAL_ERROR "Ошибка группировки фамилий. ${names}")
+    endif()
+endforeach()

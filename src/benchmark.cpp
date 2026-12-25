@@ -70,12 +70,12 @@ struct Experiment {
     }
 
     // FIXED Для словаря берём начало, для перебора восстанавливаем отрезок.
-    double TimeQueries(const Groups* groups) const {
+    double TimeQueries(const NumericHistogram* histogram) const {
         DynamicArray<int> actual(queries.get_size());
         Clock::time_point start = Clock::now();
-        if (groups) {
+        if (histogram) {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = groups->Get(settings.First(queries[i])).count;
+                actual[i] = histogram->GetStats(settings.First(queries[i])).count;
         } else {
             for (int i = 0; i < queries.get_size(); ++i)
                 actual[i] = CountInGroup(people, settings.Group(queries[i]), settings.byAge).count;
@@ -85,14 +85,15 @@ struct Experiment {
         return us;
     }
 
-    // FIXED Передаём в Verify настройки вместо массива ключей.
-    Timing Measure(Groups& groups) const {
+    // FIXED Измеряем построение объекта, проверяем статистику вне таймера.
+    Timing Measure(Storage storage) const {
         Clock::time_point start = Clock::now();
-        int skipped = BuildHistogram(people, settings, groups);
+        NumericHistogram histogram(storage, {settings});
+        histogram.BuildHistogram(people);
         double build = Elapsed(start);
-        Verify(groups, settings, expected, people.get_length(), skipped);
+        Verify(histogram, expected, people.get_length());
         // Каждый запрос читает количество людей в одной группе.
-        double lookup = TimeQueries(&groups);
+        double lookup = TimeQueries(&histogram);
         return {build, lookup};
     }
 
@@ -137,10 +138,10 @@ void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::stri
         << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
 }
 
-// Добавляем результат запуска в общую выборку и при необходимости в CSV.
+// FIXED Передаём способ хранения, а результат добавляем в общую выборку.
 void MeasureRun(const Experiment& exp, int run, std::ostream* rawCsv,
-                Groups& groups, const std::string& name, Measurements& result) {
-    Timing t = exp.Measure(groups);
+                Storage storage, const std::string& name, Measurements& result) {
+    Timing t = exp.Measure(storage);
     result.Add(t);
     if (rawCsv) WriteRun(*rawCsv, exp, run, name, t);
 }
@@ -149,14 +150,12 @@ void MeasureRun(const Experiment& exp, int run, std::ostream* rawCsv,
 Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
     Measurements avl, hash;
     for (int run = 1; run <= repeats; ++run) {
-        AvlGroups tree;
-        HashGroups table;
         if (run % 2 == 1) {
-            MeasureRun(exp, run, rawCsv, tree, "AVL", avl);
-            MeasureRun(exp, run, rawCsv, table, "Hash", hash);
+            MeasureRun(exp, run, rawCsv, Storage::Avl, "AVL", avl);
+            MeasureRun(exp, run, rawCsv, Storage::Hash, "Hash", hash);
         } else {
-            MeasureRun(exp, run, rawCsv, table, "Hash", hash);
-            MeasureRun(exp, run, rawCsv, tree, "AVL", avl);
+            MeasureRun(exp, run, rawCsv, Storage::Hash, "Hash", hash);
+            MeasureRun(exp, run, rawCsv, Storage::Avl, "AVL", avl);
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};

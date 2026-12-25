@@ -109,39 +109,17 @@ int GroupNumber(int value, const Settings& settings) {
     return static_cast<int>(right - begin) - 1;
 }
 
-// FIXED В промежуточной записи хранится только начало группы.
-struct Observation {
-    int key;
-    Stats stats;
-};
-
-// FIXED Map записывает начало группы и статистику наблюдения.
-static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
-                                          const Settings& settings) {
-    DynamicArray<Observation> pairs;
-    pairs.reserve(people.get_length());
-    for (int i = 0; i < people.get_length(); ++i) {
-        int value = ValueOf(people.get(i), settings.byAge);
-        int number = GroupNumber(value, settings);
-        if (number >= 0) pairs.append({settings.First(number), {1, value, value, value}});
-    }
-    return pairs;
+// FIXED Вся зависимость от возраста, роста и целых границ сосредоточена в правиле.
+std::optional<Observation<int, Stats>> NumericRule::operator()(const Participant& person) const {
+    int value = ValueOf(person, settings.byAge);
+    int number = GroupNumber(value, settings);
+    if (number < 0) return std::nullopt;
+    return Observation<int, Stats>{settings.First(number), {1, value, value, value}};
 }
 
-// Reduce. Все записи для одного ключа объединяем в одну статистику.
-static void ReduceGroups(const DynamicArray<Observation>& pairs, Groups& groups) {
-    for (const Observation& pair : pairs) {
-        groups.At(pair.key).Merge(pair.stats);
-    }
-}
-
-// FIXED Создаём пустые группы по началам без массива интервалов.
-int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups) {
-    groups.Clear();
-    for (int i = 0; i < settings.Size(); ++i) groups.Add(settings.First(i), Stats{});
-    const DynamicArray<Observation> pairs = MapPeople(people, settings);
-    ReduceGroups(pairs, groups);
-    return people.get_length() - pairs.get_size();
+// FIXED Фамилия служит строковым ключом, повтор фамилии увеличивает частоту.
+SurnameHistogram BySurname(Storage storage) {
+    return {storage, {[](const NamedPerson& p) { return p.surname; }}};
 }
 
 // Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
@@ -167,16 +145,17 @@ DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings&
     return result;
 }
 
-// FIXED Сверяем статистику по левым границам из Settings.
-void Verify(const Groups& groups, const Settings& settings, const DynamicArray<Stats>& expected,
-            int total, int skipped) {
-    if (settings.Size() != expected.get_size() || groups.GetCount() != settings.Size()) {
+// FIXED Контрольный подсчёт остаётся независимым от способа хранения.
+void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total) {
+    const Settings& settings = histogram.Grouping().settings;
+    if (settings.Size() != expected.get_size() || histogram.GetCount() != settings.Size())
         throw std::logic_error("Число групп не совпало");
-    }
     int included = 0;
     for (int i = 0; i < settings.Size(); ++i) {
-        if (groups.Get(settings.First(i)) != expected[i]) throw std::logic_error("Статистика не совпала с перебором");
+        if (histogram.GetStats(settings.First(i)) != expected[i])
+            throw std::logic_error("Статистика не совпала с перебором");
         included += expected[i].count;
     }
-    if (included + skipped != total) throw std::logic_error("Число пропусков не совпало");
+    if (included + histogram.Skipped() != total)
+        throw std::logic_error("Число пропусков не совпало");
 }

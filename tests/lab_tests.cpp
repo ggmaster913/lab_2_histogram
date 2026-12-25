@@ -42,12 +42,15 @@ TEST(Groups, StartsAndInclusiveEnd) {
 
 // FIXED Проверяем перестроение при смене конца с теми же началами.
 TEST(Groups, SameStartsDifferentEnds) {
-    HashGroups groups;
     People people = Ages({18, 21, 24, 25});
-    EXPECT_EQ(BuildHistogram(people, {18, 24, 5}, groups), 1);
-    EXPECT_EQ(groups.Get(23).count, 1);
-    EXPECT_EQ(BuildHistogram(people, {18, 25, 5}, groups), 0);
-    EXPECT_EQ(groups.Get(23).count, 2);
+    NumericHistogram groups(Storage::Hash, {{18, 24, 5}});
+    groups.BuildHistogram(people);
+    EXPECT_EQ(groups.Skipped(), 1);
+    EXPECT_EQ(groups.GetStats(23).count, 1);
+    groups = NumericHistogram(Storage::Hash, {{18, 25, 5}});
+    groups.BuildHistogram(people);
+    EXPECT_EQ(groups.Skipped(), 0);
+    EXPECT_EQ(groups.GetStats(23).count, 2);
     EXPECT_EQ(groups.GetCount(), 2);
 }
 
@@ -69,76 +72,79 @@ TEST(Groups, RejectsInvalidSettings) {
 }
 
 // FIXED Проверяем частоты по началам 18, 21, 24 и 27.
-void CheckDemo(Groups& counts) {
+void CheckDemo(Storage method) {
     People ages = Ages({18, 20, 20, 21, 26, 27, 31});
 
-    EXPECT_EQ(BuildHistogram(ages, {18, 28, 3}, counts), 1);
+    NumericHistogram counts(method, {{18, 28, 3}});
+    counts.BuildHistogram(ages);
+    EXPECT_EQ(counts.Skipped(), 1);
     EXPECT_EQ(counts.GetCount(), 4);
-    EXPECT_EQ(counts.Get(18).count, 3);
-    EXPECT_EQ(counts.Get(21).count, 1);
-    EXPECT_EQ(counts.Get(24).count, 1);
-    EXPECT_EQ(counts.Get(27).count, 1);
+    EXPECT_EQ(counts.GetStats(18).count, 3);
+    EXPECT_EQ(counts.GetStats(21).count, 1);
+    EXPECT_EQ(counts.GetStats(24).count, 1);
+    EXPECT_EQ(counts.GetStats(27).count, 1);
 }
 
-// Передаём дерево и таблицу в одну проверку через ссылку на общий словарь.
+// FIXED Проверяем общий интерфейс гистограммы с двумя способами хранения.
 TEST(HistogramTest, DemoThroughAbstractDictionary) {
-    AvlGroups tree;
-    HashGroups table;
-    CheckDemo(tree);
-    CheckDemo(table);
+    CheckDemo(Storage::Avl);
+    CheckDemo(Storage::Hash);
 }
 
 // FIXED Проверяем очистку старых начал при перестроении.
 TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
-    HashGroups table;
-    CheckDemo(table);
     People empty;
-    EXPECT_EQ(BuildHistogram(empty, {10, 14, 3}, table), 0);
+    NumericHistogram table(Storage::Hash, {{10, 14, 3}});
+    table.BuildHistogram(empty);
+    EXPECT_EQ(table.Skipped(), 0);
     EXPECT_EQ(table.GetCount(), 2);
-    EXPECT_EQ(table.Get(10).count, 0);
-    EXPECT_EQ(table.Get(13).count, 0);
-    EXPECT_FALSE(table.ContainsKey(18));
+    EXPECT_EQ(table.GetStats(10).count, 0);
+    EXPECT_EQ(table.GetStats(13).count, 0);
+    EXPECT_THROW(table.GetStats(18), std::out_of_range);
 }
 
 // FIXED Проверяем пропуски и пустую группу по её началу.
 TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
     People ages = Ages({17, 18, 20, 24, 25});
-    AvlGroups tree;
-    EXPECT_EQ(BuildHistogram(ages, {18, 24, 3}, tree), 2);
-    EXPECT_EQ(tree.Get(18).count, 2);
-    EXPECT_EQ(tree.Get(21).count, 0);
-    EXPECT_EQ(tree.Get(24).count, 1);
+    NumericHistogram tree(Storage::Avl, {{18, 24, 3}});
+    tree.BuildHistogram(ages);
+    EXPECT_EQ(tree.Skipped(), 2);
+    EXPECT_EQ(tree.GetStats(18).count, 2);
+    EXPECT_EQ(tree.GetStats(21).count, 0);
+    EXPECT_EQ(tree.GetStats(24).count, 1);
 }
 
 // FIXED Читаем одноточечные группы по целому ключу.
 TEST(HistogramTest, UnitWidthAndIdenticalAges) {
     const People ages = Generate(30, 20, 20, 42);
-    HashGroups table;
-    EXPECT_EQ(BuildHistogram(ages, {19, 21, 1}, table), 0);
-    EXPECT_EQ(table.Get(19).count, 0);
-    EXPECT_EQ(table.Get(20).count, 30);
-    EXPECT_EQ(table.Get(21).count, 0);
+    NumericHistogram table(Storage::Hash, {{19, 21, 1}});
+    table.BuildHistogram(ages);
+    EXPECT_EQ(table.Skipped(), 0);
+    EXPECT_EQ(table.GetStats(19).count, 0);
+    EXPECT_EQ(table.GetStats(20).count, 30);
+    EXPECT_EQ(table.GetStats(21).count, 0);
 }
 
 // FIXED Сверяем оба словаря по началам с прямым подсчётом.
 TEST(HistogramTest, CountsAgreeWithIndependentScan) {
     const People ages = Generate(1500, 0, 120, 42);
-    AvlGroups tree;
-    HashGroups table;
     for (int width : {1, 3, 5, 12, 121}) {
         Settings settings{7, 105, width};
-        int skipped = BuildHistogram(ages, settings, tree);
-        ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
+        NumericHistogram tree(Storage::Avl, {settings});
+        tree.BuildHistogram(ages);
+        int skipped = tree.Skipped();
+        NumericHistogram table(Storage::Hash, {settings});
+        table.BuildHistogram(ages);
+        ASSERT_EQ(table.Skipped(), skipped);
         int total = 0;
         for (int i = 0; i < settings.Size(); ++i) {
             Interval group = settings.Group(i);
             int expected = CountInGroup(ages, group, settings.byAge).count;
-            EXPECT_EQ(tree.Get(group.first).count, expected);
-            EXPECT_EQ(table.Get(group.first).count, expected);
+            EXPECT_EQ(tree.GetStats(group.first).count, expected);
+            EXPECT_EQ(table.GetStats(group.first).count, expected);
             total += expected;
         }
         EXPECT_EQ(total + skipped, ages.get_length());
-        EXPECT_TRUE(tree.IsBalanced());
     }
 }
 
@@ -256,21 +262,23 @@ TEST(Groups, RejectsInvalidCustomBoundaries) {
 // FIXED Проверяем разные ширины по левым границам.
 TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     People ages = Ages({17, 18, 20, 20, 21, 26, 27, 28, 31});
-    AvlGroups tree;
-    HashGroups table;
     for (bool includeLast : {true, false}) {
         Settings settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
         int skipped = includeLast ? 2 : 3;
-        ASSERT_EQ(BuildHistogram(ages, settings, tree), skipped);
-        ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
+        NumericHistogram tree(Storage::Avl, {settings});
+        tree.BuildHistogram(ages);
+        ASSERT_EQ(tree.Skipped(), skipped);
+        NumericHistogram table(Storage::Hash, {settings});
+        table.BuildHistogram(ages);
+        ASSERT_EQ(table.Skipped(), skipped);
         for (int i = 0; i < settings.Size(); ++i) {
             Interval group = settings.Group(i);
             int expected = CountInGroup(ages, group, settings.byAge).count;
-            EXPECT_EQ(tree.Get(group.first).count, expected);
-            EXPECT_EQ(table.Get(group.first).count, expected);
+            EXPECT_EQ(tree.GetStats(group.first).count, expected);
+            EXPECT_EQ(table.GetStats(group.first).count, expected);
         }
-        EXPECT_EQ(table.Get(22).count, 0);
-        EXPECT_EQ(tree.Get(18).count, 3);
+        EXPECT_EQ(table.GetStats(22).count, 0);
+        EXPECT_EQ(tree.GetStats(18).count, 3);
     }
 }
 
@@ -343,55 +351,101 @@ TEST(Histogram, AgeHeightAndOutside) {
     const bool byAge = false; // Для проверки группировки по росту.
     const Participant input[] = {{18, 150}, {20, 175}, {20, 160}, {31, 180}};
     People people(input, 4);
-    HashGroups table;
-    EXPECT_EQ(BuildHistogram(people, {18, 28, 3}, table), 1);
-    EXPECT_EQ(table.Get(18), (Stats{3, 58, 18, 20}));
-    EXPECT_EQ(table.Get(21), Stats{});
+    NumericHistogram table(Storage::Hash, {{18, 28, 3}});
+    table.BuildHistogram(people);
+    EXPECT_EQ(table.Skipped(), 1);
+    EXPECT_EQ(table.GetStats(18), (Stats{3, 58, 18, 20}));
+    EXPECT_EQ(table.GetStats(21), Stats{});
     Settings settings = CustomSettings({150, 160, 180}, true, byAge);
-    EXPECT_EQ(BuildHistogram(people, settings, table), 0);
-    EXPECT_EQ(table.Get(150), (Stats{1, 150, 150, 150}));
-    EXPECT_EQ(table.Get(160), (Stats{3, 515, 160, 180}));
-    EXPECT_FALSE(table.ContainsKey(18));
+    table = NumericHistogram(Storage::Hash, {settings});
+    table.BuildHistogram(people);
+    EXPECT_EQ(table.Skipped(), 0);
+    EXPECT_EQ(table.GetStats(150), (Stats{1, 150, 150, 150}));
+    EXPECT_EQ(table.GetStats(160), (Stats{3, 515, 160, 180}));
+    EXPECT_THROW(table.GetStats(18), std::out_of_range);
     EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, byAge)), (DynamicArray<Interval>{{300,300}}));
     EXPECT_THROW(CustomSettings({0,50}, true, byAge), std::invalid_argument);
     EXPECT_THROW(CustomSettings({50,301}, true, byAge), std::invalid_argument);
 }
 
-// FIXED Передаём настройки напрямую в Verify для случайных выборок.
+// FIXED Сверяем объект с результатами перебора для разных разбиений.
 TEST(Histogram, RandomAgainstScan) {
     const bool byAge = false; // Для проверки группировки по росту.
-    AvlGroups tree;
-    HashGroups table;
     for (unsigned seed = 0; seed < 14; ++seed) {
         People people = Generate(300, 0, 120, seed);
         const Settings configs[] = {{0,120,1}, {10,90,7}, {145,205,8,byAge},
                   CustomSettings({120,150,157,198,212}, false, byAge), CustomSettings({0,1,5,40,55,120}, true)};
         for (const Settings& settings : configs) {
             DynamicArray<Stats> expected = ScanAll(people, settings);
-            Groups* dictionaries[] = {&tree, &table};
-            for (Groups* dict : dictionaries) {
-                int skipped = BuildHistogram(people, settings, *dict);
-                EXPECT_NO_THROW(Verify(*dict, settings, expected, people.get_length(), skipped));
+            for (Storage method : {Storage::Avl, Storage::Hash}) {
+                NumericHistogram result(method, {settings});
+                result.BuildHistogram(people);
+                EXPECT_NO_THROW(Verify(result, expected, people.get_length()));
             }
-            EXPECT_TRUE(tree.IsBalanced());
         }
     }
 }
 
-// FIXED Искажаем статистику по ключу 18 и проверяем обнаружение ошибки.
+// FIXED Проверяем обнаружение ошибок без доступа на запись к результату.
 TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
     People people = Ages({18,20,25});
     Settings settings{18,20,3};
-    AvlGroups tree;
-    int skipped = BuildHistogram(people, settings, tree);
-    DynamicArray<Stats> expected = ScanAll(people, settings);
-    EXPECT_THROW(Verify(tree, settings, expected, 3, 0), std::logic_error);
-    ++tree.At(18).sum;
-    EXPECT_THROW(Verify(tree, settings, expected, 3, skipped), std::logic_error);
+    NumericHistogram tree(Storage::Avl, {settings});
+    tree.BuildHistogram(people);
+    auto expected = ScanAll(people, settings);
+    EXPECT_THROW(Verify(tree, expected, 2), std::logic_error);
+    ++expected[0].sum;
+    EXPECT_THROW(Verify(tree, expected, 3), std::logic_error);
     tree.Clear();
-    EXPECT_THROW(Verify(tree, settings, expected, 3, skipped), std::logic_error);
+    EXPECT_THROW(Verify(tree, expected, 3), std::logic_error);
 }
 
+// FIXED Проверяем срок жизни результата и сброс пропусков при повторном построении.
+TEST(Histogram, OwnsResultsAndResets) {
+    for (Storage method : {Storage::Avl, Storage::Hash}) {
+        NumericHistogram h(method, {{18,28,3}});
+        h.BuildHistogram(Ages({18,20,31}));
+        EXPECT_EQ(h.GetStats(18).count, 2);
+        EXPECT_EQ(h.Skipped(), 1);
+        h.BuildHistogram(Ages({28}));
+        EXPECT_EQ(h.Skipped(), 0);
+        EXPECT_EQ(h.GetStats(18).count, 0);
+        EXPECT_EQ(h.GetStats(27).count, 1);
+        h.Clear();
+        EXPECT_EQ(h.GetCount(), 0);
+        EXPECT_THROW(h.GetGroup(0), std::out_of_range);
+    }
+}
+
+// FIXED Строковые ключи дают одни и те же частоты и порядок для обоих словарей.
+TEST(Histogram, SurnameFrequency) {
+    MutableArraySequence<NamedPerson> people;
+    for (auto name : {"Петров", "Иванов", "Иванов"}) people.append({name});
+    for (Storage method : {Storage::Avl, Storage::Hash}) {
+        auto h = BySurname(method);
+        h.BuildHistogram(people);
+        ASSERT_EQ(h.GetCount(), 2);
+        EXPECT_EQ(h.GetGroup(0), "Иванов");
+        EXPECT_EQ(h.GetStats("Иванов").count, 2);
+        EXPECT_EQ(h.GetStats("Петров").count, 1);
+        EXPECT_EQ(people.get(0).surname, "Петров");
+        EXPECT_THROW(h.GetStats("Сидоров"), std::out_of_range);
+        h.BuildHistogram(MutableArraySequence<NamedPerson>{});
+        EXPECT_EQ(h.GetCount(), 0);
+        EXPECT_THROW(h.GetGroup(0), std::out_of_range);
+    }
+}
+
+// FIXED Выбираем категорию произвольной записи без изменения шаблона.
+TEST(Histogram, OtherRecordType) {
+    struct Book { std::string author; int year; };
+    MutableArraySequence<Book> books;
+    books.append({"A", 2024});
+    books.append({"B", 2024});
+    Histogram<Book, CategoryRule<Book, int>> h(Storage::Hash, {&Book::year});
+    h.BuildHistogram(books);
+    EXPECT_EQ(h.GetStats(2024).count, 2);
+}
 // FIXED Проверяем попадание начала 7 в нулевой бакет.
 TEST(Hash, PositiveCodeAndBucketZero) {
     IntervalHash hash;
@@ -522,4 +576,17 @@ TEST(Containers, CopyOfTableOwnsIndependentChains) {
     EXPECT_EQ(copy.GetCount(), 19);
     EXPECT_EQ(copy.Get(19), 190);
     EXPECT_EQ(assigned.GetCount(), 20);
+}
+
+// FIXED Передаём хеш-таблицу с произвольной вместимостью через IDictionary.
+TEST(Histogram, InjectedDictionaryAndBucket) {
+    auto table = std::make_unique<HashDictionary<int, Stats, IntervalHash>>(13);
+    NumericHistogram h(std::move(table), {{18, 28, 3}});
+    h.BuildHistogram(Ages({18, 18}));
+    EXPECT_EQ(h.GetStats(18).count, 2);
+    EXPECT_EQ(h.GetCapacity(), 13);
+    EXPECT_EQ(h.GetBucket(18), 6);
+    NumericHistogram tree(Storage::Avl, {{18, 28, 3}});
+    EXPECT_FALSE(tree.GetBucket(18).has_value());
+    EXPECT_THROW(NumericHistogram(nullptr, NumericRule{{18, 28, 3}}), std::invalid_argument);
 }

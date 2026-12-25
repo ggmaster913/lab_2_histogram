@@ -69,6 +69,11 @@ public:
         return buckets.get_size();
     }
 
+    // FIXED Вычисляем номер бакета тем же способом, что и при поиске.
+    std::optional<int> GetBucket(const Key& key) const override {
+        return BucketIndex(key, GetCapacity());
+    }
+
     // Ищем в одной цепочке. Возвращаем адрес значения или nullptr, если ключа нет.
     // После перестройки старый адрес использовать нельзя.
     Value* TryGet(const Key& key) override {

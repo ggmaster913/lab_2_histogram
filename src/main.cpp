@@ -1,6 +1,4 @@
-#include "avl_dictionary.h"
 #include "benchmark.h"
-#include "hash_dictionary.h"
 #include "histogram.h"
 
 #include <algorithm>
@@ -122,19 +120,21 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
     }
 }
 
-// FIXED Читаем статистику по началу группы.
-void ShowHistogram(const People& people, const Settings& settings, Groups& groups) {
-    int skipped = BuildHistogram(people, settings, groups);
-    Verify(groups, settings, ScanAll(people, settings), people.get_length(), skipped);
+// FIXED Консоль строит объект и читает готовые частоты через публичные методы.
+void ShowHistogram(const People& people, const Settings& settings, Storage storage) {
+    NumericHistogram histogram(storage, {settings});
+    histogram.BuildHistogram(people);
+    Verify(histogram, ScanAll(people, settings), people.get_length());
+    int skipped = histogram.Skipped();
     int maximum = 0;
-    for (int i = 0; i < settings.Size(); ++i) maximum = std::max(maximum, groups.Get(settings.First(i)).count);
+    for (int i = 0; i < settings.Size(); ++i) maximum = std::max(maximum, histogram.GetStats(histogram.GetGroup(i)).count);
     // Округляем вверх, чтобы даже самая длинная полоса занимала не больше 40 символов.
     int scale = std::max(1, (maximum + 39) / 40);
     std::cout << (settings.byAge ? "Возраст, лет" : "Рост, см")
               << " | 1 # = до " << scale << " чел.\n"
               << "Группа    Человек    Сумма   Мин.   Макс.   Среднее   Гистограмма\n";
     for (int i = 0; i < settings.Size(); ++i) {
-        const Stats& stats = groups.Get(settings.First(i));
+        const Stats& stats = histogram.GetStats(histogram.GetGroup(i));
         std::cout << std::left << std::setw(12) << Label(settings.Group(i)) << std::right
                   << std::setw(7) << stats.count << std::setw(9) << stats.sum;
         if (stats.count == 0) {
@@ -150,15 +150,36 @@ void ShowHistogram(const People& people, const Settings& settings, Groups& group
               << ". Проверка перебором пройдена.\n";
 }
 
-// Передаём выбранную реализацию словаря в одну и ту же функцию вывода.
-void ChooseDictionary(const People& people, const Settings& settings) {
-    if (ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 1) {
-        AvlGroups tree;
-        ShowHistogram(people, settings, tree);
-    } else {
-        HashGroups table;
-        ShowHistogram(people, settings, table);
+// FIXED Один выбор хранилища для чисел и фамилий.
+Storage ReadStorage() {
+    return ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 1 ? Storage::Avl : Storage::Hash;
+}
+
+// FIXED Группируем отдельный список по фамилиям, сохраняя исходные возраст и рост.
+void ShowSurnames() {
+    int count = ReadNumber("Количество фамилий (0–10000): ", 0, 10000);
+    MutableArraySequence<NamedPerson> names;
+    while (names.get_length() < count) {
+        std::cout << "Фамилия: ";
+        std::string name;
+        if (!std::getline(std::cin, name)) throw EndOfInput{};
+        auto first = name.find_first_not_of(" \t");
+        if (first != std::string::npos)
+            names.append({name.substr(first, name.find_last_not_of(" \t") - first + 1)});
     }
+    auto histogram = BySurname(ReadStorage());
+    histogram.BuildHistogram(names);
+    for (int i = 0; i < histogram.GetCount(); ++i) {
+        auto key = histogram.GetGroup(i);
+        int n = histogram.GetStats(key).count;
+        std::cout << key << " — " << n << " " << std::string(std::min(n, 40), '#') << '\n';
+    }
+    std::cout << "Разных фамилий: " << histogram.GetCount() << '\n';
+}
+
+// FIXED Передаём только выбор пользователя, словарём владеет гистограмма.
+void ChooseDictionary(const People& people, const Settings& settings) {
+    ShowHistogram(people, settings, ReadStorage());
 }
 
 // FIXED Получаем пределы и шаг через методы Settings.
@@ -174,8 +195,8 @@ void Menu() {
                      " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
                      " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
                      " 9. Показать распределение по шагам\n10. Запустить серию замеров (series.csv, series.svg)\n"
-                     "11. Выбрать возраст или рост\n12. Задать свои границы групп\n 0. Выход\n";
-        int choice = ReadNumber("Команда: ", 0, 12);
+                     "11. Выбрать возраст или рост\n12. Задать свои границы групп\n13. Частоты фамилий (отдельный список)\n 0. Выход\n";
+        int choice = ReadNumber("Команда: ", 0, 13);
         try {
             switch (choice) {
                 case 0: return;
@@ -184,8 +205,7 @@ void Menu() {
                     people = People(demo, 7);
                     settings = {18, 28, 3};
                     ShowPeople(people, settings, false);
-                    AvlGroups tree;
-                    ShowHistogram(people, settings, tree);
+                    ShowHistogram(people, settings, Storage::Avl);
                     break;
                 }
                 case 2: people = Manual(); break;
@@ -201,6 +221,7 @@ void Menu() {
                     settings = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
                         ? Settings{18, 28, 3} : Settings{140, 210, 10, false};
                     break;
+                case 13: ShowSurnames(); break;
                 case 12: settings = ReadCustomSettings(settings.byAge); break;
             }
         } catch (const std::ios_base::failure& error) {
