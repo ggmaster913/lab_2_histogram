@@ -41,7 +41,7 @@ foreach(size 1000 10000 25000 50000 100000)
     endforeach()
 endforeach()
 
-# FIXED Сверяем консольную группировку фамилий на обоих словарях.
+# Сверяем консольную группировку фамилий на обоих словарях.
 foreach(method 1 2)
     file(WRITE "names.txt" "13\n3\nPetrov\nIvanov\nIvanov\n${method}\n0\n")
     execute_process(COMMAND "${PROGRAM}" INPUT_FILE "names.txt"

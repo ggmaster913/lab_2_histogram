@@ -1,13 +1,37 @@
 #include "histogram.h"
+#include "avl_dictionary.h"
+#include "hash_dictionary.h"
+#include <functional>
 
 #include <algorithm>
+#include <locale>
 #include <random>
 #include <stdexcept>
 
-// Берём один показатель из записи, поэтому для роста и возраста подходит один алгоритм.
-int ValueOf(const Participant& person, bool byAge) {
-    return byAge ? person.age : person.height;
+// У числовой группы ключом служит её начало. Код положителен даже для нуля.
+std::size_t IntervalHash(const int& first) {
+    return static_cast<std::size_t>(first) + 1;
 }
+
+// Для строки используем стандартный хеш. Бакеты и цепочки остаются нашими.
+static std::size_t SurnameHash(const std::string& name) {
+    return std::hash<std::string>{}(name);
+}
+
+// Конкретный словарь выбираем только при создании гистограммы.
+template<class Key, class Value>
+static IDictionary<Key, Value>* MakeDictionary(
+        bool useHash, std::size_t (*hash)(const Key&)) {
+    if (useHash) return new HashDictionary<Key, Value>(hash);
+    return new AvlDictionary<Key, Value>();
+}
+
+// Извлекаем один показатель из записи.
+static int Age(const Participant& person) { return person.age; }
+static int Height(const Participant& person) { return person.height; }
+
+// Меню и отчёт используют это для подписи оси.
+bool Settings::ByAge() const { return measure == Age; }
 
 // Задаём допустимый диапазон ввода в годах или сантиметрах.
 Interval Limits(bool byAge) {
@@ -49,9 +73,9 @@ double Stats::Average() const {
     return static_cast<double>(sum) / count;
 }
 
-// FIXED Формируем начала групп один раз по заданному шагу.
+// Формируем начала групп один раз по заданному шагу.
 Settings::Settings(int first, int last, int step, bool age)
-    : uniform(true), byAge(age) {
+    : uniform(true), measure(age ? Age : Height) {
     Interval limits = Limits(age);
     if (first < limits.first || first > last || last > limits.last)
         throw std::invalid_argument("Некорректный диапазон");
@@ -62,7 +86,7 @@ Settings::Settings(int first, int last, int step, bool age)
     bounds.append(last);
 }
 
-// FIXED Проверяем пользовательские границы до преобразования конца диапазона.
+// Проверяем пользовательские границы до преобразования конца диапазона.
 static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool age) {
     const int size = bounds.get_size() - 1;
     Interval limits = Limits(age);
@@ -74,32 +98,32 @@ static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, b
     }
 }
 
-// FIXED Сохраняем включённый конец диапазона.
+// Сохраняем включённый конец диапазона.
 Settings::Settings(const DynamicArray<int>& boundaries, bool includeLast, bool age)
-    : bounds(boundaries), uniform(false), byAge(age) {
+    : bounds(boundaries), uniform(false), measure(age ? Age : Height) {
     CheckBoundaries(bounds, includeLast, age);
     if (!includeLast) --bounds[Size()];
 }
 
-// FIXED Передаём проверку границ конструктору Settings.
+// Передаём проверку границ конструктору Settings.
 Settings CustomSettings(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
     return Settings(bounds, includeLast, byAge);
 }
 
-// FIXED Вычисляем конец отрезка по следующему началу или концу диапазона.
+// Вычисляем конец отрезка по следующему началу или концу диапазона.
 Interval Settings::Group(int i) const {
     if (i < 0 || i >= Size()) throw std::out_of_range("Нет такой группы");
     return {First(i), i + 1 == Size() ? Last() : First(i + 1) - 1};
 }
 
-// FIXED Собираем полные интервалы только по явному запросу.
+// Собираем полные интервалы только по явному запросу.
 DynamicArray<Interval> MakeGroups(const Settings& settings) {
     DynamicArray<Interval> result;
     for (int i = 0; i < settings.Size(); ++i) result.append(settings.Group(i));
     return result;
 }
 
-// FIXED Ищем по началам групп, сохранив вызов GroupNumber(value, settings).
+// Ищем по началам групп, сохранив вызов GroupNumber(value, settings).
 int GroupNumber(int value, const Settings& settings) {
     if (value < settings.First(0) || value > settings.Last()) return -1;
     if (settings.IsUniform()) return (value - settings.First(0)) / settings.Step();
@@ -109,24 +133,102 @@ int GroupNumber(int value, const Settings& settings) {
     return static_cast<int>(right - begin) - 1;
 }
 
-// FIXED Вся зависимость от возраста, роста и целых границ сосредоточена в правиле.
-std::optional<Observation<int, Stats>> NumericRule::operator()(const Participant& person) const {
-    int value = ValueOf(person, settings.byAge);
-    int number = GroupNumber(value, settings);
-    if (number < 0) return std::nullopt;
-    return Observation<int, Stats>{settings.First(number), {1, value, value, value}};
+// В промежуточной записи хранится только начало группы.
+struct Observation {
+    int key;
+    Stats stats;
+};
+
+// Map записывает начало группы и статистику наблюдения.
+static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
+                                          const Settings& settings) {
+    DynamicArray<Observation> pairs;
+    pairs.reserve(people.get_length());
+    for (int i = 0; i < people.get_length(); ++i) {
+        int value = settings.ValueOf(people.get(i));
+        int number = GroupNumber(value, settings);
+        if (number >= 0) pairs.append({settings.First(number), {1, value, value, value}});
+    }
+    return pairs;
 }
 
-// FIXED Фамилия служит строковым ключом, повтор фамилии увеличивает частоту.
-SurnameHistogram BySurname(Storage storage) {
-    return {storage, {[](const NamedPerson& p) { return p.surname; }}};
+// При обычном запуске достаточно выбрать способ хранения.
+NumericHistogram::NumericHistogram(bool useHash, const Settings& config)
+    : NumericHistogram(MakeDictionary<int, Stats>(useHash, IntervalHash), config) {}
+
+// Можно передать и другой словарь, реализующий тот же интерфейс.
+NumericHistogram::NumericHistogram(Groups* dictionary, const Settings& config)
+    : Histogram(dictionary), settings(config) {
+    if (GetCount() != 0) Clear();
+}
+
+// Окно сохраняет объект гистограммы и меняет только параметры и словарь.
+void NumericHistogram::Configure(bool useHash, const Settings& config) {
+    settings = config;
+    ReplaceDictionary(MakeDictionary<int, Stats>(useHash, IntervalHash));
+    skipped = 0;
+}
+
+// После сброса сохраняются настройки, но нет ни групп, ни пропусков.
+void NumericHistogram::Clear() {
+    Histogram::Clear();
+    skipped = 0;
+}
+
+// Возвращаем ключ только для уже построенной группы.
+int NumericHistogram::GetGroup(int i) const {
+    if (i < 0 || i >= GetCount()) throw std::out_of_range("Нет такой группы");
+    return settings.First(i);
+}
+
+// Reduce объединяет статистику всех наблюдений с одним ключом.
+void NumericHistogram::ReduceGroups(const DynamicArray<Observation>& pairs) {
+    for (const Observation& pair : pairs) Add(pair.key, pair.stats);
+}
+
+// Сначала создаём даже пустые группы. Повторный запуск заменяет прежний результат.
+void NumericHistogram::BuildHistogram(const Sequence<Participant>& people) {
+    Clear();
+    for (int i = 0; i < settings.Size(); ++i) Add(settings.First(i), Stats{});
+    const DynamicArray<Observation> pairs = MapPeople(people, settings);
+    ReduceGroups(pairs);
+    skipped = people.get_length() - pairs.get_size();
+}
+
+// В строковой гистограмме ключом служит фамилия.
+SurnameHistogram::SurnameHistogram(bool useHash)
+    : Histogram(MakeDictionary<std::string, Frequency>(useHash, SurnameHash)) {}
+
+// Вместе со счётчиками сбрасываем порядок вывода.
+void SurnameHistogram::Clear() {
+    Histogram::Clear();
+    names.resize(0);
+}
+
+// В русской локали буква Ё идёт после Е. На системах без неё доступна обычная сортировка.
+static std::locale SurnameOrder() {
+    try {
+        return std::locale("ru_RU.UTF-8");
+    } catch (const std::runtime_error&) {
+        return std::locale::classic();
+    }
+}
+
+// В список вывода добавляем каждую фамилию один раз.
+void SurnameHistogram::BuildHistogram(const Sequence<std::string>& people) {
+    Clear();
+    for (int i = 0; i < people.get_length(); ++i) {
+        const std::string& name = people.get(i);
+        if (Add(name, Frequency{1})) names.append(name);
+    }
+    if (names.get_size() > 1) std::sort(names.begin(), names.end(), SurnameOrder());
 }
 
 // Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byAge) {
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings) {
     Stats result;
     for (int i = 0; i < people.get_length(); ++i) {
-        int value = ValueOf(people.get(i), byAge);
+        int value = settings.ValueOf(people.get(i));
         if (value < group.first || value > group.last) continue;
         if (result.count == 0 || value < result.minimum) result.minimum = value;
         if (result.count == 0 || value > result.maximum) result.maximum = value;
@@ -136,18 +238,18 @@ Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byA
     return result;
 }
 
-// FIXED Восстанавливаем один отрезок для каждого прохода по списку.
+// Восстанавливаем один отрезок для каждого прохода по списку.
 DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
     DynamicArray<Stats> result;
     for (int i = 0; i < settings.Size(); ++i) {
-        result.append(CountInGroup(people, settings.Group(i), settings.byAge));
+        result.append(CountInGroup(people, settings.Group(i), settings));
     }
     return result;
 }
 
-// FIXED Контрольный подсчёт остаётся независимым от способа хранения.
+// Контрольный подсчёт остаётся независимым от способа хранения.
 void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total) {
-    const Settings& settings = histogram.Grouping().settings;
+    const Settings& settings = histogram.GetSettings();
     if (settings.Size() != expected.get_size() || histogram.GetCount() != settings.Size())
         throw std::logic_error("Число групп не совпало");
     int included = 0;

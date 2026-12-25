@@ -48,7 +48,7 @@ struct Measurements {
     }
 };
 
-// FIXED Храним номера групп вместо пар границ.
+// Храним номера групп вместо пар границ.
 struct Experiment {
     const People& people;
     const Settings& settings;
@@ -56,7 +56,7 @@ struct Experiment {
     DynamicArray<int> queries; // номера групп
     DynamicArray<int> answers;
 
-    // FIXED Выбираем номера из диапазона Settings::Size().
+    // Выбираем номера из диапазона Settings::Size().
     Experiment(const People& input, const Settings& config, int count)
         : people(input), settings(config), expected(ScanAll(input, config)),
           queries(count), answers(count) {
@@ -69,7 +69,7 @@ struct Experiment {
         }
     }
 
-    // FIXED Для словаря берём начало, для перебора восстанавливаем отрезок.
+    // Для словаря берём начало, для перебора восстанавливаем отрезок.
     double TimeQueries(const NumericHistogram* histogram) const {
         DynamicArray<int> actual(queries.get_size());
         Clock::time_point start = Clock::now();
@@ -78,17 +78,17 @@ struct Experiment {
                 actual[i] = histogram->GetStats(settings.First(queries[i])).count;
         } else {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = CountInGroup(people, settings.Group(queries[i]), settings.byAge).count;
+                actual[i] = CountInGroup(people, settings.Group(queries[i]), settings).count;
         }
         double us = Elapsed(start);
         if (actual != answers) throw std::logic_error("Ошибка при поиске группы");
         return us;
     }
 
-    // FIXED Измеряем построение объекта, проверяем статистику вне таймера.
-    Timing Measure(Storage storage) const {
+    // Измеряем построение объекта, проверяем статистику вне таймера.
+    Timing Measure(bool useHash) const {
         Clock::time_point start = Clock::now();
-        NumericHistogram histogram(storage, {settings});
+        NumericHistogram histogram(useHash, settings);
         histogram.BuildHistogram(people);
         double build = Elapsed(start);
         Verify(histogram, expected, people.get_length());
@@ -123,11 +123,11 @@ void WriteHeader(std::ostream& csv) {
            "queries,build_us,lookup_us\n";
 }
 
-// FIXED Восстанавливаем шаг и исключённый конец для прежнего формата CSV.
+// Восстанавливаем шаг и исключённый конец для прежнего формата CSV.
 void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::string& algorithm, Timing t) {
     const Settings& cfg = exp.settings;
     csv << exp.people.get_length() << ',' << cfg.Size() << ','
-        << (cfg.byAge ? "age" : "height") << ',' << cfg.First(0) << ',' << cfg.Last() << ',';
+        << (cfg.ByAge() ? "age" : "height") << ',' << cfg.First(0) << ',' << cfg.Last() << ',';
     if (cfg.IsUniform()) csv << cfg.Step();
     csv << ',';
     for (int i = 0; !cfg.IsUniform() && i <= cfg.Size(); ++i) {
@@ -138,24 +138,24 @@ void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::stri
         << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
 }
 
-// FIXED Передаём способ хранения, а результат добавляем в общую выборку.
+// Передаём способ хранения, а результат добавляем в общую выборку.
 void MeasureRun(const Experiment& exp, int run, std::ostream* rawCsv,
-                Storage storage, const std::string& name, Measurements& result) {
-    Timing t = exp.Measure(storage);
+                bool useHash, const std::string& name, Measurements& result) {
+    Timing t = exp.Measure(useHash);
     result.Add(t);
     if (rawCsv) WriteRun(*rawCsv, exp, run, name, t);
 }
 
-// FIXED Число групп для отчёта берём из настроек.
+// Число групп для отчёта берём из настроек.
 Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
     Measurements avl, hash;
     for (int run = 1; run <= repeats; ++run) {
         if (run % 2 == 1) {
-            MeasureRun(exp, run, rawCsv, Storage::Avl, "AVL", avl);
-            MeasureRun(exp, run, rawCsv, Storage::Hash, "Hash", hash);
+            MeasureRun(exp, run, rawCsv, false, "AVL", avl);
+            MeasureRun(exp, run, rawCsv, true, "Hash", hash);
         } else {
-            MeasureRun(exp, run, rawCsv, Storage::Hash, "Hash", hash);
-            MeasureRun(exp, run, rawCsv, Storage::Avl, "AVL", avl);
+            MeasureRun(exp, run, rawCsv, true, "Hash", hash);
+            MeasureRun(exp, run, rawCsv, false, "AVL", avl);
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};

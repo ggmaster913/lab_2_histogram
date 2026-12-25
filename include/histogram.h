@@ -1,17 +1,11 @@
 #pragma once
 
 #include "LR2/dynamicArray.h"
-#include "avl_dictionary.h"
-#include "hash_dictionary.h"
+#include "dictionary.h"
 #include "LR2/mutableArraySequence.h"
 
-#include <algorithm>
-#include <utility>
 #include <cstddef>
-#include <memory>
-#include <optional>
 #include <string>
-#include <functional>
 
 struct Participant {
     int age;      // полные годы
@@ -20,7 +14,7 @@ struct Participant {
     bool operator==(const Participant&) const = default;
 };
 
-// FIXED Оставили обе границы для вывода и проверки.
+// Оставили обе границы для вывода и проверки.
 struct Interval {
     int first;
     int last;
@@ -28,20 +22,19 @@ struct Interval {
     bool operator==(const Interval&) const = default;
 };
 
-// FIXED Хешируем только левую границу.
-struct IntervalHash {
-    std::size_t operator()(int first) const {
-        return static_cast<std::size_t>(first) + 1;
-    }
-};
+// Хешируем только левую границу.
+std::size_t IntervalHash(const int& first);
 
-// FIXED Храним начала групп и один конец вместо отдельных полей диапазона и шага.
+// Храним начала групп и один конец вместо отдельных полей диапазона и шага.
 class Settings {
     // Начала групп и один включённый конец всего диапазона.
     DynamicArray<int> bounds;
     bool uniform;
+    // Функцию выбираем один раз при настройке разбиения.
+    int (*measure)(const Participant&);
 public:
-    bool byAge;
+    int ValueOf(const Participant& person) const { return measure(person); }
+    bool ByAge() const;
     Settings(int first, int last, int step, bool byAge = true);
     Settings(const DynamicArray<int>& boundaries, bool includeLast, bool byAge);
 
@@ -69,177 +62,103 @@ struct Stats {
 };
 
 using People = MutableArraySequence<Participant>;
-// Выбираем возраст или рост из одной записи.
-int ValueOf(const Participant& person, bool byAge);
+using Groups = IDictionary<int, Stats>;
+
 // Возвращаем допустимые границы выбранного показателя.
 Interval Limits(bool byAge);
 // Создаём список участников. Зерно позволяет повторить опыт на тех же данных.
 People Generate(int count, int minAge, int maxAge, unsigned seed);
-// FIXED Передаём границы по константной ссылке.
+// Передаём границы по константной ссылке.
 Settings CustomSettings(const DynamicArray<int>& boundaries, bool includeLast, bool byAge = true);
-// FIXED Полный список отрезков создаётся по запросу.
+// Полный список отрезков создаётся по запросу.
 DynamicArray<Interval> MakeGroups(const Settings& settings);
-// FIXED Ищем номер по началам групп, исключая конечную точку из поиска.
+// Ищем номер по началам групп, исключая конечную точку из поиска.
 int GroupNumber(int value, const Settings& settings);
-// Перебором вычисляем статистику одного интервала для проверки словаря.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byAge);
-// Получаем контрольные результаты в порядке следования интервалов.
-DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
 
-// FIXED Выбор реализации скрыт от консоли, Qt и замеров.
-enum class Storage { Avl, Hash };
-
+// Гистограмма владеет посчитанными данными. Для любого ключа алгоритм один.
 template<class Key, class Value>
-struct Observation {
-    Key key;
-    Value stats;
+class Histogram {
+    IDictionary<Key, Value>* groups;
+
+protected:
+    // Передаём словарь в собственность гистограммы.
+    explicit Histogram(IDictionary<Key, Value>* dictionary)
+        : groups(dictionary) {
+        if (!groups) throw std::invalid_argument("Словарь не задан");
+    }
+
+    // Сначала создаётся новый словарь, затем освобождаем старый.
+    void ReplaceDictionary(IDictionary<Key, Value>* next) {
+        delete groups;
+        groups = next;
+    }
+
+    // Возвращаем true, если группа появилась впервые.
+    bool Add(const Key& key, const Value& data) {
+        Value* current = groups->TryGet(key);
+        if (current) {
+            current->Merge(data);
+            return false;
+        }
+        groups->Add(key, data);
+        return true;
+    }
+
+public:
+    // Один словарь принадлежит одной гистограмме.
+    Histogram(const Histogram&) = delete;
+    Histogram& operator=(const Histogram&) = delete;
+
+    // Виртуальный деструктор IDictionary вызовет деструктор выбранного словаря.
+    virtual ~Histogram() { delete groups; }
+
+    // Все запросы проходят через общий интерфейс словаря.
+    const Value& GetStats(const Key& key) const { return groups->Get(key); }
+    int GetCount() const { return groups->GetCount(); }
+    int GetCapacity() const { return groups->GetCapacity(); }
+    int GetBucket(const Key& key) const { return groups->GetBucket(key); }
+    virtual void Clear() { groups->Clear(); }
 };
 
-// FIXED Правило для чисел хранит собственную копию границ и выбор показателя.
-struct NumericRule {
-    using Key = int;
-    using Value = Stats;
-    using Hash = IntervalHash;
+struct Observation;
+
+// Возраст и рост. Храним разбиение, результат и число пропусков.
+class NumericHistogram : public Histogram<int, Stats> {
     Settings settings;
-
-    int InitialCount() const { return settings.Size(); }
-    int InitialKey(int i) const { return settings.First(i); }
-    std::optional<Observation<int, Stats>> operator()(const Participant& person) const;
+    int skipped = 0;
+    void ReduceGroups(const DynamicArray<Observation>& pairs);
+public:
+    NumericHistogram(bool useHash, const Settings& config);
+    // Получаем в собственность словарь, созданный через new.
+    NumericHistogram(Groups* dictionary, const Settings& config);
+    void Configure(bool useHash, const Settings& config);
+    void BuildHistogram(const Sequence<Participant>& people);
+    void Clear() override;
+    int Skipped() const { return skipped; }
+    const Settings& GetSettings() const { return settings; }
+    int GetGroup(int i) const;
 };
 
-// FIXED У категорий есть только частоты. Минимум, сумма и среднее не требуются.
+// У фамилии есть только частота, поэтому среднее и границы не нужны.
 struct Frequency {
     int count = 0;
     void Merge(const Frequency& other) { count += other.count; }
 };
 
-// FIXED Признак любой записи выбирает переданная функция, например извлечение фамилии.
-template<class T, class K>
-struct CategoryRule {
-    using Key = K;
-    using Value = Frequency;
-    using Hash = std::hash<K>;
-    std::function<K(const T&)> select;
+using Surnames = MutableArraySequence<std::string>;
 
-    std::optional<Observation<K, Frequency>> operator()(const T& item) const {
-        return Observation<K, Frequency>{select(item), {1}};
-    }
-};
-
-// FIXED Только фабрика связывает выбор пользователя с конкретной реализацией.
-template<class Rule>
-auto MakeDictionary(Storage storage)
-    -> std::unique_ptr<IDictionary<typename Rule::Key, typename Rule::Value>> {
-    using Key = typename Rule::Key;
-    using Value = typename Rule::Value;
-    if (storage == Storage::Avl) return std::make_unique<AvlDictionary<Key, Value>>();
-    return std::make_unique<HashDictionary<Key, Value, typename Rule::Hash>>();
-}
-
-// FIXED Объект владеет правилом, словарём результатов и числом пропусков.
-template<class T, class Rule>
-class Histogram {
-    using Key = typename Rule::Key;
-    using Value = typename Rule::Value;
-    using Pair = Observation<Key, Value>;
-    using Dictionary = IDictionary<Key, Value>;
-    static constexpr bool fixedGroups = requires(const Rule& r) {
-        r.InitialCount();
-        r.InitialKey(0);
-    };
-
-    Rule rule;
-    std::unique_ptr<Dictionary> groups;
-    DynamicArray<Key> categories;
-    int skipped = 0;
-
-    // FIXED Map одинаков для любых записей. Правило может пропустить наблюдение.
-    DynamicArray<Pair> MapPeople(const Sequence<T>& data) const {
-        DynamicArray<Pair> pairs;
-        pairs.reserve(data.get_length());
-        for (int i = 0; i < data.get_length(); ++i) {
-            auto pair = rule(data.get(i));
-            if (pair) pairs.append(*pair);
-        }
-        return pairs;
-    }
-
-    // FIXED Заранее создаём пустые интервалы. Категории появляются при первом наблюдении.
-    void ReduceGroups(const DynamicArray<Pair>& pairs) {
-        if constexpr (fixedGroups) {
-            for (int i = 0; i < rule.InitialCount(); ++i)
-                groups->Add(rule.InitialKey(i), Value{});
-        }
-        for (const Pair& pair : pairs) {
-            if (Value* stats = groups->TryGet(pair.key)) {
-                stats->Merge(pair.stats);
-            } else if constexpr (!fixedGroups) {
-                groups->Add(pair.key, pair.stats);
-                categories.append(pair.key);
-            } else {
-                throw std::logic_error("Ключ вне разбиения");
-            }
-        }
-        if constexpr (!fixedGroups) {
-            if (categories.get_size() > 1)
-                std::sort(categories.begin(), categories.end());
-        }
-    }
-
+class SurnameHistogram : public Histogram<std::string, Frequency> {
+    DynamicArray<std::string> names;
 public:
-    // FIXED Можно передать любую реализацию IDictionary, включая собственную.
-    Histogram(std::unique_ptr<Dictionary> dictionary, Rule grouping)
-        : rule(std::move(grouping)), groups(std::move(dictionary)) {
-        if (!groups) throw std::invalid_argument("Словарь не задан");
-        if (groups->GetCount()) groups->Clear();
-    }
-
-    // FIXED Для меню и замеров выбираем реализацию через общую фабрику.
-    Histogram(Storage storage, Rule grouping)
-        : Histogram(MakeDictionary<Rule>(storage), std::move(grouping)) {}
-
-    // FIXED Повторный запуск заменяет результат. Входные записи остаются у вызывающего кода.
-    void BuildHistogram(const Sequence<T>& data) {
-        auto pairs = MapPeople(data);
-        Clear();
-        try {
-            ReduceGroups(pairs);
-            skipped = data.get_length() - pairs.get_size();
-        } catch (...) {
-            Clear();
-            throw;
-        }
-    }
-
-    // FIXED Сбрасываем результат, сохраняя правило группировки.
-    void Clear() {
-        groups->Clear();
-        categories.resize(0);
-        skipped = 0;
-    }
-
-    // FIXED Доступ к готовым группам без возможности изменить словарь извне.
-    const Rule& Grouping() const { return rule; }
-    int GetCount() const { return groups->GetCount(); }
-    int Skipped() const { return skipped; }
-    int GetCapacity() const { return groups->GetCapacity(); }
-    std::optional<int> GetBucket(const Key& key) const { return groups->GetBucket(key); }
-    const Value& GetStats(const Key& key) const { return groups->Get(key); }
-    Key GetGroup(int i) const {
-        if (i < 0 || i >= GetCount()) throw std::out_of_range("Нет такой группы");
-        if constexpr (fixedGroups) return rule.InitialKey(i);
-        else return categories.get(i);
-    }
+    explicit SurnameHistogram(bool useHash);
+    void BuildHistogram(const Sequence<std::string>& people);
+    void Clear() override;
+    const std::string& GetGroup(int i) const { return names.get(i); }
 };
 
-using NumericHistogram = Histogram<Participant, NumericRule>;
-
-// FIXED Отдельная запись для группировки людей по фамилии без числовых полей.
-struct NamedPerson {
-    std::string surname;
-};
-using SurnameHistogram = Histogram<NamedPerson, CategoryRule<NamedPerson, std::string>>;
-SurnameHistogram BySurname(Storage storage);
-
-// FIXED Проверка читает настройки и результаты из одной и той же гистограммы.
+// Перебором вычисляем статистику одного интервала для проверки словаря.
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings);
+// Получаем контрольные результаты в порядке следования интервалов.
+DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
+// Сверяем частоты и пропуски с независимым подсчётом.
 void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total);

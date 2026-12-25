@@ -4,12 +4,12 @@
 #include "LR2/LinkedList.h"
 #include "dictionary.h"
 
-#include <functional>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 
 // В каждом бакете храним цепочку пар «ключ — значение».
-template<class Key, class Value, class Hash = std::hash<Key>>
+template<class Key, class Value>
 class HashDictionary : public IDictionary<Key, Value> {
     struct Entry {
         Key key;
@@ -30,16 +30,18 @@ class HashDictionary : public IDictionary<Key, Value> {
 
     DynamicArray<Bucket> buckets;
     int count = 0; // кол во ключей
-    Hash hash;
+    // Хеш выбирается при создании таблицы. Тип словаря от него не зависит.
+    using HashFunction = std::size_t (*)(const Key&);
+    HashFunction hash;
 
     // Получаем индекс от 0 до capacity − 1. Разные ключи могут дать один индекс.
     int BucketIndex(const Key& key, int capacity) const {
-        return static_cast<std::size_t>(hash(key)) % capacity;
+        return hash(key) % capacity;
     }
 
     // Переносим записи в новый массив и пересчитываем индексы под его размер.
     void Rehash(int newCapacity) {
-        // Например, при переходе с 8 бакетов на 16 группа 21–23 переходит из бакета 2 в 10.
+        // Например, при переходе с 8 бакетов на 16 ключ 26 переходит из бакета 3 в 11.
         DynamicArray<Bucket> newBuckets(newCapacity);
         for (const Bucket& bucket : buckets) {
             for (const Entry& entry : bucket) {
@@ -52,8 +54,9 @@ class HashDictionary : public IDictionary<Key, Value> {
 
 public:
     // Запоминаем начальное число бакетов, чтобы при сжатии не уйти ниже него.
-    explicit HashDictionary(int initialCapacity = 8)
-        : startCapacity(initialCapacity), buckets(initialCapacity) {
+    explicit HashDictionary(HashFunction function, int initialCapacity = 8)
+        : startCapacity(initialCapacity), buckets(initialCapacity), hash(function) {
+        if (!hash) throw std::invalid_argument("Нужна хеш-функция");
         if (initialCapacity < 1) {
             throw std::invalid_argument("Нужно хотя бы одно место в хеш-таблице");
         }
@@ -69,8 +72,8 @@ public:
         return buckets.get_size();
     }
 
-    // FIXED Вычисляем номер бакета тем же способом, что и при поиске.
-    std::optional<int> GetBucket(const Key& key) const override {
+    // Отдаём интерфейсу тот же индекс, который используется при поиске.
+    int GetBucket(const Key& key) const override {
         return BucketIndex(key, GetCapacity());
     }
 
