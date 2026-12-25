@@ -4,6 +4,19 @@
 #include <fstream>
 #include <iomanip>
 
+// Выбираем время для текущей диаграммы в микросекундах.
+static double ChartTime(bool build, Timing t) {
+    return build ? t.buildUs : t.lookupUs;
+}
+
+// Переводим время в высоту столбца и сохраняем точное значение во всплывающей подсказке.
+static void DrawBar(std::ostream& svg, double peak, int start, double us, const char* color) {
+    double height = us * 240 / peak;
+    svg << std::fixed << std::setprecision(3)
+        << "<rect x=\"" << start << "\" y=\"" << 402 - height << "\" width=\"23\" height=\""
+        << height << "\" fill=\"" << color << "\"><title>" << us << " мкс</title></rect>\n";
+}
+
 // Строим по медианам две диаграммы с отдельными шкалами для построения и поиска.
 void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
     std::ofstream svg;
@@ -21,10 +34,10 @@ void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
     // По одной паре столбцов на каждый размер выборки, шкала начинается с нуля.
     for (bool build : {true, false}) {
         int left = build ? 38 : 551;
-        // Выбираем время для текущей диаграммы в микросекундах.
-        auto value = [&](Timing t) { return build ? t.buildUs : t.lookupUs; };
         double peak = 1;
-        for (auto row : medians) peak = std::max({peak, value(row.avl), value(row.hash)});
+        for (const Sample& row : medians) {
+            peak = std::max({peak, ChartTime(build, row.avl), ChartTime(build, row.hash)});
+        }
         svg << "<text x=\"" << left << "\" y=\"128\" font-size=\"19\" font-weight=\"bold\">"
             << (build ? "Построение гистограммы" : "100 000 запросов к словарю") << "</text>\n";
         for (int step = 0; step <= 4; ++step) {
@@ -34,16 +47,9 @@ void SaveChart(const std::string& path, const DynamicArray<Sample>& medians) {
                 << std::fixed << std::setprecision(peak < 10 ? 2 : 0) << peak * step / 4 << "</text>\n";
         }
         int x = left + 106;
-        for (auto row : medians) {
-            // Переводим время в высоту столбца и сохраняем точное значение во всплывающей подсказке.
-            auto bar = [&](int start, double us, const char* color) {
-                double height = us * 240 / peak;
-                svg << std::fixed << std::setprecision(3)
-                    << "<rect x=\"" << start << "\" y=\"" << 402 - height << "\" width=\"23\" height=\""
-                    << height << "\" fill=\"" << color << "\"><title>" << us << " мкс</title></rect>\n";
-            };
-            bar(x - 25, value(row.avl), "#2463a1");
-            bar(x + 2, value(row.hash), "#bf502c");
+        for (const Sample& row : medians) {
+            DrawBar(svg, peak, x - 25, ChartTime(build, row.avl), "#2463a1");
+            DrawBar(svg, peak, x + 2, ChartTime(build, row.hash), "#bf502c");
             svg << "<text x=\"" << x << "\" y=\"426\" text-anchor=\"middle\">" << row.size << "</text>\n";
             x += 82;
         }

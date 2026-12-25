@@ -35,7 +35,7 @@ QString label(Interval group) {
 
 // Поле целого числа сразу ограничивает допустимый диапазон ввода.
 QSpinBox* number(int low, int high, int value) {
-    auto* box = new QSpinBox;
+    QSpinBox* box = new QSpinBox;
     box->setRange(low, high);
     box->setValue(value);
     box->setKeyboardTracking(false);
@@ -86,6 +86,81 @@ public:
     }
 };
 
+// Меняем исходный список только после проверки всех строк и подтверждения ввода.
+class PeopleDialog : public QDialog {
+    People& people;
+    QPlainTextEdit* editor = new QPlainTextEdit;
+    QLabel* error = new QLabel;
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+
+    // После очистки разрешаем ручной ввод даже для большого исходного списка.
+    void clearEditor() {
+        editor->setReadOnly(false);
+        editor->clear();
+        error->clear();
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+    }
+
+    // Каждая непустая строка задаёт возраст и рост одного человека.
+    void applyChanges() {
+        People changed;
+        int line = 0;
+        for (const QString& row : editor->toPlainText().split('\n')) {
+            ++line;
+            if (row.trimmed().isEmpty()) continue;
+            std::istringstream stream(row.toStdString());
+            Participant p;
+            char extra;
+            if (!(stream >> p.age >> p.height) || stream >> extra ||
+                p.age < 0 || p.age > 120 || p.height < 1 || p.height > 300) {
+                error->setText(QString("Строка %1. Нужны возраст 0–120 и рост 1–300.").arg(line));
+                return;
+            }
+            if (changed.get_length() >= 10000) {
+                error->setText("Вручную можно ввести до 10 000 человек.");
+                return;
+            }
+            changed.append(p);
+        }
+        people = changed;
+        accept();
+    }
+
+public:
+    // Заполняем редактор и связываем кнопки с методами диалога.
+    PeopleDialog(People& data, QWidget* parent) : QDialog(parent), people(data) {
+        setWindowTitle("Участники");
+        resize(440, 440);
+        QVBoxLayout* layout = new QVBoxLayout(this);
+        layout->addWidget(new QLabel("Возраст и рост в см через пробел, по человеку в строке."));
+        QString input;
+        for (int i = 0; i < people.get_length(); ++i) {
+            const Participant& p = people.get(i);
+            input += QString("%1 %2\n").arg(p.age).arg(p.height);
+        }
+        editor->setPlainText(input);
+        editor->setPlaceholderText("18 165\n20 172");
+        layout->addWidget(editor);
+        if (people.get_length() > 10000) {
+            editor->setReadOnly(true);
+            editor->setToolTip("Для ручного ввода нового списка нажмите «Очистить»");
+        }
+        error->setStyleSheet("color:#b44720");
+        layout->addWidget(error);
+        buttons->button(QDialogButtonBox::Ok)->setText("Применить");
+        buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
+        QPushButton* clear = buttons->addButton("Очистить", QDialogButtonBox::ResetRole);
+        if (editor->isReadOnly()) {
+            error->setText("Большой список доступен для просмотра. Для ввода нажмите «Очистить».");
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+        }
+        connect(clear, &QPushButton::clicked, this, &PeopleDialog::clearEditor);
+        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::accepted, this, &PeopleDialog::applyChanges);
+        layout->addWidget(buttons);
+    }
+};
+
 class Window : public QWidget {
     People people;
     QComboBox *metric = new QComboBox, *method = new QComboBox, *mode = new QComboBox;
@@ -98,48 +173,53 @@ class Window : public QWidget {
     HistogramPlot* plot = new HistogramPlot(rows);
     QScrollArea* scroll = new QScrollArea;
 
+    // В выпадающем списке возраст стоит первым, рост — вторым.
+    bool ageSelected() const {
+        return metric->currentIndex() == 0;
+    }
+
     // Собираем настройки для общего алгоритма гистограммы.
     Settings settings() const {
-        Metric m = metric->currentIndex() == 0 ? Metric::Age : Metric::Height;
+        const bool byAge = ageSelected();
         if (mode->currentIndex() == 0)
-            return {low->value(), high->value(), widthBox->value(), {}, m};
+            return {low->value(), high->value(), widthBox->value(), {}, byAge};
         DynamicArray<int> values;
-        for (const auto& token : bounds->text().simplified().split(' ', Qt::SkipEmptyParts)) {
+        for (const QString& token : bounds->text().simplified().split(' ', Qt::SkipEmptyParts)) {
             bool ok;
             int value = token.toInt(&ok);
             if (!ok) throw std::invalid_argument("Введите целые границы через пробел");
             values.append(value);
         }
-        return CustomSettings(values, includeLast->isChecked(), m);
+        return CustomSettings(values, includeLast->isChecked(), byAge);
     }
 
     // Строим и проверяем гистограмму так же, как в консоли. При ошибке убираем старые цифры.
     bool refresh() {
         try {
-            auto cfg = settings();
+            Settings cfg = settings();
             const bool hash = method->currentIndex() == 0;
             HashGroups table;
             AvlGroups tree;
             Groups& groups = hash ? static_cast<Groups&>(table) : static_cast<Groups&>(tree);
             int skipped = BuildHistogram(people, cfg, groups);
-            auto keys = MakeGroups(cfg);
+            DynamicArray<Interval> keys = MakeGroups(cfg);
             Verify(groups, keys, ScanAll(people, cfg), people.get_length(), skipped);
             rows->setRowCount(0);
             rows->setRowCount(keys.get_size());
             rows->setColumnHidden(6, !hash);
             for (int i = 0; i < keys.get_size(); ++i) {
-                const auto& s = groups.Get(keys[i]);
+                const Stats& s = groups.Get(keys[i]);
                 QStringList cells{label(keys[i]), QString::number(s.count), QString::number(s.sum),
                     s.count ? QString::number(s.minimum) : "—", s.count ? QString::number(s.maximum) : "—",
                     s.count ? QString::number(s.Average(), 'f', 2).replace('.', ',') : "—"};
                 if (hash) cells << QString::number(IntervalHash{}(keys[i]) % table.GetCapacity());
                 for (int j = 0; j < cells.size(); ++j) {
-                    auto* item = new QTableWidgetItem(cells[j]);
+                    QTableWidgetItem* item = new QTableWidgetItem(cells[j]);
                     item->setTextAlignment(Qt::AlignCenter);
                     rows->setItem(i, j, item);
                 }
             }
-            caption->setText(metric->currentIndex() ? "Распределение по росту, см" : "Распределение по возрасту, лет");
+            caption->setText(cfg.byAge ? "Распределение по возрасту, лет" : "Распределение по росту, см");
             summary->setText(QString("Участников  %1      Учтено  %2      Вне диапазона  %3      Групп  %4")
                 .arg(people.get_length()).arg(people.get_length()-skipped).arg(skipped).arg(keys.get_size()));
             status->setText(hash ? QString("Проверено перебором   ·   Бакетов  %1").arg(table.GetCapacity())
@@ -162,18 +242,39 @@ class Window : public QWidget {
     void resetRange() {
         // Перестраиваем один раз, когда все параметры уже согласованы.
         QSignalBlocker a(low), b(high), c(widthBox), d(includeLast);
-        bool age = metric->currentIndex() == 0;
-        const auto limits = Limits(age ? Metric::Age : Metric::Height);
-        for (auto* box : {low, high}) box->setRange(limits.first, limits.last);
+        const bool byAge = ageSelected();
+        const Interval limits = Limits(byAge);
+        for (QSpinBox* box : {low, high}) box->setRange(limits.first, limits.last);
         widthBox->setMaximum(limits.last-limits.first+1);
-        low->setValue(age ? 18 : 140);
-        high->setValue(age ? 28 : 210);
-        widthBox->setValue(age ? 3 : 10);
-        bounds->setText(age ? "18 21 27 28" : "140 160 185 210");
+        low->setValue(byAge ? 18 : 140);
+        high->setValue(byAge ? 28 : 210);
+        widthBox->setValue(byAge ? 3 : 10);
+        bounds->setText(byAge ? "18 21 27 28" : "140 160 185 210");
         includeLast->setChecked(true);
     }
 
-    // В примере возраст 31 выходит за диапазон, а две группы попадают в бакет 3.
+    // При смене показателя обновляем диапазон и пересчитываем частоты.
+    void changeMetric() {
+        resetRange();
+        refresh();
+    }
+
+    // Показываем поля для выбранного способа разбиения.
+    void changeMode(int index) {
+        regular->setVisible(index == 0);
+        custom->setVisible(index == 1);
+        refresh();
+    }
+
+    // Прокручиваем график до столбца выбранной строки.
+    void showSelectedBar(int row) {
+        if (row < 0 || !rows->rowCount()) return;
+        int x = 54 + (row + 0.5) * (plot->width()-68) / rows->rowCount();
+        scroll->ensureVisible(x, 60);
+        plot->update();
+    }
+
+    // В примере возраст 31 выходит за диапазон, а две группы попадают в бакет 2.
     void demo() {
         const Participant data[] = {{18,165},{20,172},{20,180},{21,170},{26,190},{27,177},{31,182}};
         people = People(data, 7);
@@ -184,85 +285,28 @@ class Window : public QWidget {
         refresh();
     }
 
-    // Каждая строка задаёт возраст и рост. При ошибке оставляем исходные данные целыми.
+    // Пересчитываем гистограмму только после подтверждения списка.
     void editPeople() {
-        QDialog dialog(this);
-        dialog.setWindowTitle("Участники");
-        dialog.resize(440, 440);
-        auto* layout = new QVBoxLayout(&dialog);
-        layout->addWidget(new QLabel("Возраст и рост в см через пробел, по человеку в строке."));
-        auto* editor = new QPlainTextEdit;
-        QString input;
-        for (int i = 0; i < people.get_length(); ++i) {
-            const auto& p = people.get(i);
-            input += QString("%1 %2\n").arg(p.age).arg(p.height);
-        }
-        editor->setPlainText(input);
-        editor->setPlaceholderText("18 165\n20 172");
-        layout->addWidget(editor);
-        if (people.get_length() > 10000) {
-            editor->setReadOnly(true);
-            editor->setToolTip("Для ручного ввода нового списка нажмите «Очистить»");
-        }
-        auto* error = new QLabel;
-        error->setStyleSheet("color:#b44720");
-        layout->addWidget(error);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-        buttons->button(QDialogButtonBox::Ok)->setText("Применить");
-        buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
-        auto* clear = buttons->addButton("Очистить", QDialogButtonBox::ResetRole);
-        if (editor->isReadOnly()) {
-            error->setText("Большой список доступен для просмотра. Для ввода нажмите «Очистить».");
-            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
-        }
-        connect(clear, &QPushButton::clicked, &dialog, [&] {
-            editor->setReadOnly(false);
-            editor->clear();
-            error->clear();
-            buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
-        });
-        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            People changed;
-            int line = 0;
-            for (const auto& row : editor->toPlainText().split('\n')) {
-                ++line;
-                if (row.trimmed().isEmpty()) continue;
-                std::istringstream stream(row.toStdString());
-                Participant p;
-                char extra;
-                if (!(stream >> p.age >> p.height) || stream >> extra ||
-                    p.age < 0 || p.age > 120 || p.height < 1 || p.height > 300) {
-                    error->setText(QString("Строка %1. Нужны возраст 0–120 и рост 1–300.").arg(line));
-                    return;
-                }
-                if (changed.get_length() >= 10000) {
-                    error->setText("Вручную можно ввести до 10 000 человек.");
-                    return;
-                }
-                changed.append(p);
-            }
-            people = changed;
-            dialog.accept();
-        });
-        layout->addWidget(buttons);
-        if (dialog.exec()) refresh();
+        PeopleDialog dialog(people, this);
+        if (dialog.exec() == QDialog::Accepted) refresh();
     }
 
     // Запрашиваем параметры и передаём их генератору из histogram.cpp.
     void generate() {
         QDialog dialog(this);
         dialog.setWindowTitle("Генерация участников");
-        auto* form = new QFormLayout(&dialog);
-        auto *count = number(0,200000,1000), *first = number(0,120,0);
-        auto *last = number(0,120,100), *seed = number(0,1000000000,42);
+        QFormLayout* form = new QFormLayout(&dialog);
+        QSpinBox* count = number(0, 200000, 1000);
+        QSpinBox* first = number(0, 120, 0);
+        QSpinBox* last = number(0, 120, 100);
+        QSpinBox* seed = number(0, 1000000000, 42);
         form->addRow("Число участников", count);
         form->addRow("Возраст от", first);
         form->addRow("Возраст до", last);
         form->addRow("Зерно генератора", seed);
         form->addRow(new QLabel("Рост от 140 до 210 см"));
         connect(first, qOverload<int>(&QSpinBox::valueChanged), last, &QSpinBox::setMinimum);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         buttons->button(QDialogButtonBox::Ok)->setText("Создать");
         buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -272,7 +316,7 @@ class Window : public QWidget {
         people = Generate(count->value(), first->value(), last->value(), seed->value());
         mode->setCurrentIndex(0);
         resetRange();
-        if (!metric->currentIndex()) {
+        if (ageSelected()) {
             QSignalBlocker a(low), b(high), c(widthBox);
             low->setValue(first->value());
             high->setValue(last->value());
@@ -297,7 +341,7 @@ class Window : public QWidget {
                 "<tr><td>Хеш-таблица</td><td>%3</td><td>%4</td></tr></table>")
                 .arg(sample.avl.buildUs,0,'f',2).arg(sample.avl.lookupUs,0,'f',2)
                 .arg(sample.hash.buildUs,0,'f',2).arg(sample.hash.lookupUs,0,'f',2));
-            auto* save = box.addButton("Сохранить CSV", QMessageBox::ActionRole);
+            QPushButton* save = box.addButton("Сохранить CSV", QMessageBox::ActionRole);
             box.addButton("Закрыть", QMessageBox::RejectRole);
             box.exec();
             if (box.clickedButton() != save) return;
@@ -339,31 +383,31 @@ public:
             QHeaderView::section { background:#eaf1f4; padding:7px 2px; border:0; font-weight:600; font-size:13px; }
             QScrollArea, QScrollArea > QWidget > QWidget { background:white; border:none; }
         )");
-        auto* root = new QVBoxLayout(this);
+        QVBoxLayout* root = new QVBoxLayout(this);
         root->setContentsMargins(22,18,22,20);
         root->setSpacing(16);
-        auto* top = new QHBoxLayout;
-        auto* heading = new QLabel("Гистограмма участников");
+        QHBoxLayout* top = new QHBoxLayout;
+        QLabel* heading = new QLabel("Гистограмма участников");
         heading->setObjectName("heading");
         top->addWidget(heading);
         top->addStretch();
-        auto* example = new QPushButton("Пример");
-        auto* edit = new QPushButton("Список и ввод");
-        auto* random = new QPushButton("Сгенерировать");
-        for (auto* b : {example,edit,random}) top->addWidget(b);
+        QPushButton* example = new QPushButton("Пример");
+        QPushButton* edit = new QPushButton("Список и ввод");
+        QPushButton* random = new QPushButton("Сгенерировать");
+        for (QPushButton* b : {example,edit,random}) top->addWidget(b);
         root->addLayout(top);
 
-        auto* body = new QHBoxLayout;
+        QHBoxLayout* body = new QHBoxLayout;
         root->addLayout(body,1);
         body->setSpacing(16);
-        auto* left = new QWidget;
+        QWidget* left = new QWidget;
         left->setObjectName("panel");
         left->setFixedWidth(262);
         body->addWidget(left);
-        auto* form = new QVBoxLayout(left);
+        QVBoxLayout* form = new QVBoxLayout(left);
         form->setContentsMargins(18,18,18,18);
         form->setSpacing(10);
-        auto* title = new QLabel("Параметры");
+        QLabel* title = new QLabel("Параметры");
         title->setObjectName("title");
         form->addWidget(title);
         metric->addItems({"Возраст, лет", "Рост, см"});
@@ -375,7 +419,7 @@ public:
         form->addWidget(method);
         form->addWidget(new QLabel("Интервалы"));
         form->addWidget(mode);
-        auto* grid = new QGridLayout(regular);
+        QGridLayout* grid = new QGridLayout(regular);
         grid->setContentsMargins(0,0,0,0);
         grid->addWidget(new QLabel("От"),0,0);
         grid->addWidget(new QLabel("До"),0,1);
@@ -383,7 +427,7 @@ public:
         grid->addWidget(low,1,0);
         grid->addWidget(high,1,1);
         grid->addWidget(widthBox,1,2);
-        auto* fields = new QVBoxLayout(custom);
+        QVBoxLayout* fields = new QVBoxLayout(custom);
         fields->setContentsMargins(0,0,0,0);
         fields->addWidget(new QLabel("Границы через пробел"));
         fields->addWidget(bounds);
@@ -392,16 +436,16 @@ public:
         form->addWidget(custom);
         custom->hide();
         form->addStretch();
-        auto* apply = new QPushButton("Построить");
+        QPushButton* apply = new QPushButton("Построить");
         apply->setObjectName("primary");
         apply->setDefault(true);
-        auto* compareButton = new QPushButton("Сравнить словари");
+        QPushButton* compareButton = new QPushButton("Сравнить словари");
         form->addWidget(apply);
         form->addWidget(compareButton);
-        auto* right = new QWidget;
+        QWidget* right = new QWidget;
         right->setObjectName("panel");
         body->addWidget(right,1);
-        auto* result = new QVBoxLayout(right);
+        QVBoxLayout* result = new QVBoxLayout(right);
         result->setContentsMargins(20,18,20,16);
         result->setSpacing(10);
         caption->setObjectName("title");
@@ -432,25 +476,13 @@ public:
         connect(apply,&QPushButton::clicked,this,&Window::refresh);
         connect(compareButton,&QPushButton::clicked,this,&Window::compare);
         connect(method,qOverload<int>(&QComboBox::currentIndexChanged),this,&Window::refresh);
-        connect(metric,qOverload<int>(&QComboBox::currentIndexChanged),this,[this] {
-            resetRange();
-            refresh();
-        });
-        connect(mode,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index) {
-            regular->setVisible(index == 0);
-            custom->setVisible(index == 1);
-            refresh();
-        });
-        for (auto* box : {low,high,widthBox})
+        connect(metric,qOverload<int>(&QComboBox::currentIndexChanged),this,&Window::changeMetric);
+        connect(mode,qOverload<int>(&QComboBox::currentIndexChanged),this,&Window::changeMode);
+        for (QSpinBox* box : {low,high,widthBox})
             connect(box,qOverload<int>(&QSpinBox::valueChanged),this,&Window::refresh);
         connect(bounds,&QLineEdit::editingFinished,this,&Window::refresh);
         connect(includeLast,&QCheckBox::toggled,this,&Window::refresh);
-        connect(rows,&QTableWidget::currentCellChanged,this,[this](int row) {
-            if (row < 0 || !rows->rowCount()) return;
-            int x = 54 + (row + 0.5) * (plot->width()-68) / rows->rowCount();
-            scroll->ensureVisible(x, 60);
-            plot->update();
-        });
+        connect(rows,&QTableWidget::currentCellChanged,this,&Window::showSelectedBar);
         demo();
     }
 };

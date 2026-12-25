@@ -16,11 +16,20 @@ class HashDictionary : public IDictionary<Key, Value> {
         Value value;
     };
 
+    // RemoveFirst вызывает эту проверку для каждой записи в выбранном бакете.
+    struct MatchesKey {
+        const Key& key;
+
+        bool operator()(const Entry& entry) const {
+            return entry.key == key;
+        }
+    };
+
     using Bucket = LinkedList<Entry>;
     int startCapacity;
 
     DynamicArray<Bucket> buckets;
-    int count = 0;
+    int count = 0; // кол во ключей
     Hash hash;
 
     // Получаем индекс от 0 до capacity − 1. Разные ключи могут дать один индекс.
@@ -30,9 +39,9 @@ class HashDictionary : public IDictionary<Key, Value> {
 
     // Переносим записи в новый массив и пересчитываем индексы под его размер.
     void Rehash(int newCapacity) {
-        // Например, при переходе с 8 бакетов на 16 группа 21–23 переходит из бакета 3 в 11.
+        // Например, при переходе с 8 бакетов на 16 группа 21–23 переходит из бакета 2 в 10.
         DynamicArray<Bucket> newBuckets(newCapacity);
-        for (const auto& bucket : buckets) {
+        for (const Bucket& bucket : buckets) {
             for (const Entry& entry : bucket) {
                 int index = BucketIndex(entry.key, newCapacity);
                 newBuckets[index].Append(entry);
@@ -108,10 +117,8 @@ public:
     void Remove(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         Bucket& bucket = buckets[index];
-        // Условие для RemoveFirst выбирает узел по ключу, сохраняя соседей по цепочке.
-        bool removed = bucket.RemoveFirst([&](const Entry& entry) {
-            return entry.key == key;
-        });
+        MatchesKey matches{key};
+        bool removed = bucket.RemoveFirst(matches);
         if (!removed) throw std::out_of_range("Ключ не найден");
         --count;
         if (GetCapacity() > startCapacity && count <= GetCapacity() / 4) {

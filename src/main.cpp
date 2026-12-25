@@ -56,21 +56,21 @@ People ReadGeneration() {
 }
 
 // Задаём диапазон и одинаковый шаг для выбранного показателя.
-Settings ReadSettings(Metric metric) {
-    Interval limits = Limits(metric);
+Settings ReadSettings(bool byAge) {
+    Interval limits = Limits(byAge);
     int first = ReadNumber("Нижняя граница: ", limits.first, limits.last);
     int last = ReadNumber("Верхняя граница: ", first, limits.last);
     int width = ReadNumber("Шаг: ", 1, limits.last - limits.first + 1);
-    return {first, last, width, {}, metric};
+    return {first, last, width, {}, byAge};
 }
 
 // Читаем свои границы из одной строки и уточняем, включать ли последнюю точку.
-Settings ReadCustomSettings(Metric metric) {
+Settings ReadCustomSettings(bool byAge) {
     while (true) {
         std::cout << "Введите границы через пробел, например "
-                  << (metric == Metric::Age ? "18 21 27 28" : "140 160 185 210") << ".\n"
+                  << (byAge ? "18 21 27 28" : "140 160 185 210") << ".\n"
                   << "Внутренняя граница начинает новую группу. Исключённый конец может равняться "
-                  << Limits(metric).last + 1 << ".\nГраницы: ";
+                  << Limits(byAge).last + 1 << ".\nГраницы: ";
         std::string line;
         if (!std::getline(std::cin, line)) throw EndOfInput{};
         std::istringstream input(line);
@@ -92,7 +92,7 @@ Settings ReadCustomSettings(Metric metric) {
         }
         bool includeLast = ReadNumber("Включить последнюю границу? 1 — да, 0 — нет: ", 0, 1);
         try {
-            return CustomSettings(bounds, includeLast, metric);
+            return CustomSettings(bounds, includeLast, byAge);
         } catch (const std::invalid_argument& error) {
             std::cout << error.what() << '\n';
         }
@@ -107,13 +107,13 @@ std::string Label(Interval group) {
 // Показываем по 100 участников. В режиме пояснения выводим группу или причину пропуска.
 void ShowPeople(const People& people, const Settings& settings, bool explain) {
     if (people.is_empty()) std::cout << "Список пуст.\n";
-    auto keys = MakeGroups(settings);
+    DynamicArray<Interval> keys = MakeGroups(settings);
     for (int i = 0; i < people.get_length(); ++i) {
         if (i > 0 && i % 100 == 0 && !ReadNumber("Показать ещё? 1 — да, 0 — нет: ", 0, 1)) break;
         const Participant& person = people.get(i);
         std::cout << i + 1 << ". " << person.age << " лет, " << person.height << " см";
         if (explain) {
-            int value = ValueOf(person, settings.metric);
+            int value = ValueOf(person, settings.byAge);
             int number = GroupNumber(value, settings);
             std::cout << " | " << value << " → ";
             if (number < 0) std::cout << "вне диапазона";
@@ -126,13 +126,13 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
 // Строим гистограмму, сверяем её с перебором и печатаем группы по возрастанию.
 void ShowHistogram(const People& people, const Settings& settings, Groups& groups) {
     int skipped = BuildHistogram(people, settings, groups);
-    auto keys = MakeGroups(settings);
+    DynamicArray<Interval> keys = MakeGroups(settings);
     Verify(groups, keys, ScanAll(people, settings), people.get_length(), skipped);
     int maximum = 0;
     for (Interval key : keys) maximum = std::max(maximum, groups.Get(key).count);
     // Округляем вверх, чтобы даже самая длинная полоса занимала не больше 40 символов.
     int scale = std::max(1, (maximum + 39) / 40);
-    std::cout << (settings.metric == Metric::Age ? "Возраст, лет" : "Рост, см")
+    std::cout << (settings.byAge ? "Возраст, лет" : "Рост, см")
               << " | 1 # = до " << scale << " чел.\n"
               << "Группа    Человек    Сумма   Мин.   Макс.   Среднее   Гистограмма\n";
     for (Interval key : keys) {
@@ -169,7 +169,7 @@ void Menu() {
     Settings settings{18, 28, 3};
     while (true) {
         std::cout << "\nУчастников: " << people.get_length()
-                  << (settings.metric == Metric::Age ? " | Возраст, лет: " : " | Рост, см: ")
+                  << (settings.byAge ? " | Возраст, лет: " : " | Рост, см: ")
                   << Label({settings.minValue, settings.maxValue})
                   << (settings.boundaries.get_size() == 0 ? " | Шаг: " + std::to_string(settings.width) : " | Свои границы")
                   << "\n 1. Демонстрация на AVL\n 2. Ввести участников вручную\n 3. Сгенерировать участников\n"
@@ -193,7 +193,7 @@ void Menu() {
                 case 2: people = Manual(); break;
                 case 3: people = ReadGeneration(); break;
                 case 4: ShowPeople(people, settings, false); break;
-                case 5: settings = ReadSettings(settings.metric); break;
+                case 5: settings = ReadSettings(settings.byAge); break;
                 case 6: ChooseDictionary(people, settings); break;
                 case 7: RunBenchmark("benchmark.csv"); break;
                 case 8: CompareCurrent(people, settings, "results.csv"); break;
@@ -201,9 +201,9 @@ void Menu() {
                 case 10: RunSeries("series.csv", "series.svg"); break;
                 case 11:
                     settings = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
-                        ? Settings{18, 28, 3} : Settings{140, 210, 10, {}, Metric::Height};
+                        ? Settings{18, 28, 3} : Settings{140, 210, 10, {}, false};
                     break;
-                case 12: settings = ReadCustomSettings(settings.metric); break;
+                case 12: settings = ReadCustomSettings(settings.byAge); break;
             }
         } catch (const std::ios_base::failure& error) {
             std::cerr << "Проверьте путь и права на запись отчёта. " << error.what() << '\n';

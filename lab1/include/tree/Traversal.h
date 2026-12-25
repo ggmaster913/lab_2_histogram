@@ -6,12 +6,17 @@
 
 // Переводит буквы обхода в K, L, R. Скобки сохраняются для разбора формата дерева.
 inline std::string normalize_order(std::string s) {
-    for (auto [letter, code] : {std::pair{"К", 'K'}, {"Л", 'L'}, {"П", 'R'}}) {
+    struct Replacement {
+        const char *letter;
+        char code;
+    };
+    const Replacement replacements[] = {{"К", 'K'}, {"Л", 'L'}, {"П", 'R'}};
+    for (const Replacement &item : replacements) {
         size_t pos = 0;
-        while ((pos = s.find(letter, pos)) != std::string::npos)
-            s.replace(pos, 2, 1, code);
+        while ((pos = s.find(item.letter, pos)) != std::string::npos)
+            s.replace(pos, 2, 1, item.code);
     }
-    for (auto &c : s) {
+    for (char &c : s) {
         if (c == 'P')
             c = 'R';
         if (c == 'N')
@@ -22,7 +27,7 @@ inline std::string normalize_order(std::string s) {
 
 // Проверяет, что курсор получит ровно по одной команде для корня и каждой ветви.
 inline std::string order_of(const std::string &input) {
-    auto s = normalize_order(input);
+    std::string s = normalize_order(input);
     if (s.size() != 3 || s.find('K') == s.npos || s.find('L') == s.npos || s.find('R') == s.npos)
         throw std::invalid_argument("Нужны К, Л и П по одному разу");
     return s;
@@ -63,7 +68,7 @@ template <typename Node> struct Cursor {
     // Продолжает обход до следующего узла. Возвращает nullptr, когда все задания выполнены.
     Node *advance() {
         while (!stack.empty()) {
-            auto f = stack.pop();
+            Frame<Node> f = stack.pop();
             Node *n = f.node;
             char action = order[f.step++];
             if (f.step < 3)

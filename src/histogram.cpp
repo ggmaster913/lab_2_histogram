@@ -5,13 +5,13 @@
 #include <stdexcept>
 
 // Берём один показатель из записи, поэтому для роста и возраста подходит один алгоритм.
-int ValueOf(const Participant& person, Metric metric) {
-    return metric == Metric::Age ? person.age : person.height;
+int ValueOf(const Participant& person, bool byAge) {
+    return byAge ? person.age : person.height;
 }
 
 // Задаём допустимый диапазон ввода в годах или сантиметрах.
-Interval Limits(Metric metric) {
-    return metric == Metric::Age ? Interval{0, 120} : Interval{1, 300};
+Interval Limits(bool byAge) {
+    return byAge ? Interval{0, 120} : Interval{1, 300};
 }
 
 // Генерируем возраст в заданных пределах и рост от 140 до 210 см включительно.
@@ -50,8 +50,8 @@ double Stats::Average() const {
 }
 
 // Проверяем, что есть хотя бы две границы, они допустимы и строго возрастают.
-static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, Metric metric) {
-    Interval limits = Limits(metric);
+static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
+    Interval limits = Limits(byAge);
     if (bounds.get_size() < 2 || bounds[0] < limits.first ||
         bounds[bounds.get_size() - 1] > limits.last + (includeLast ? 0 : 1)) {
         throw std::invalid_argument("Проверьте число границ и пределы показателя");
@@ -64,24 +64,24 @@ static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, M
 }
 
 // Приводим ручные границы к единому правилу — последняя точка уже за диапазоном.
-Settings CustomSettings(DynamicArray<int> bounds, bool includeLast, Metric metric) {
-    CheckBoundaries(bounds, includeLast, metric);
+Settings CustomSettings(DynamicArray<int> bounds, bool includeLast, bool byAge) {
+    CheckBoundaries(bounds, includeLast, byAge);
     int& end = bounds[bounds.get_size() - 1];
     if (includeLast) ++end;  // Включить 28 равносильно остановке перед 29.
-    return {bounds[0], end - 1, 0, bounds, metric};
+    return {bounds[0], end - 1, 0, bounds, byAge};
 }
 
 // Строим интервалы по границам или по шагу. Последний интервал может быть короче.
 DynamicArray<Interval> MakeGroups(const Settings& settings) {
-    Interval limits = Limits(settings.metric);
+    Interval limits = Limits(settings.byAge);
     if (settings.minValue < limits.first || settings.maxValue > limits.last ||
         settings.minValue > settings.maxValue) {
         throw std::invalid_argument("Некорректный диапазон");
     }
     DynamicArray<Interval> groups;
-    const auto& bounds = settings.boundaries;
+    const DynamicArray<int>& bounds = settings.boundaries;
     if (bounds.get_size() != 0) {
-        CheckBoundaries(bounds, false, settings.metric);
+        CheckBoundaries(bounds, false, settings.byAge);
         if (bounds[0] != settings.minValue || bounds[bounds.get_size() - 1] != settings.maxValue + 1) {
             throw std::invalid_argument("Границы не соответствуют диапазону");
         }
@@ -103,13 +103,13 @@ DynamicArray<Interval> MakeGroups(const Settings& settings) {
 // Вне диапазона возвращаем −1. Настройки уже проверены в MakeGroups.
 int GroupNumber(int value, const Settings& settings) {
     if (value < settings.minValue || value > settings.maxValue) return -1;
-    const auto& bounds = settings.boundaries;
+    const DynamicArray<int>& bounds = settings.boundaries;
     if (bounds.get_size() == 0) {
         if (settings.width <= 0) throw std::invalid_argument("Шаг должен быть положительным");
         return (value - settings.minValue) / settings.width;
     }
     // Первая граница выше значения завершает группу. Её начало на одну позицию левее.
-    auto right = std::upper_bound(bounds.begin(), bounds.end(), value);
+    const int* right = std::upper_bound(bounds.begin(), bounds.end(), value);
     return static_cast<int>(right - bounds.begin()) - 1;
 }
 
@@ -124,7 +124,7 @@ static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
     DynamicArray<Observation> pairs;
     pairs.reserve(people.get_length());
     for (int i = 0; i < people.get_length(); ++i) {
-        int value = ValueOf(people.get(i), settings.metric);
+        int value = ValueOf(people.get(i), settings.byAge);
         int number = GroupNumber(value, settings);
         if (number >= 0) pairs.append({keys[number], {1, value, value, value}});
     }
@@ -133,7 +133,7 @@ static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
 
 // Reduce. Все записи для одного ключа объединяем в одну статистику.
 static void ReduceGroups(const DynamicArray<Observation>& pairs, Groups& groups) {
-    for (const auto& pair : pairs) {
+    for (const Observation& pair : pairs) {
         groups.At(pair.key).Merge(pair.stats);
     }
 }
@@ -141,19 +141,19 @@ static void ReduceGroups(const DynamicArray<Observation>& pairs, Groups& groups)
 // Создаём все группы заранее, чтобы на гистограмме остались и пустые интервалы.
 // Map распределяет людей, Reduce обновляет статистику. Возвращаем число пропусков.
 int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups) {
-    const auto keys = MakeGroups(settings);
+    const DynamicArray<Interval> keys = MakeGroups(settings);
     groups.Clear();
     for (Interval key : keys) groups.Add(key, Stats{});
-    const auto pairs = MapPeople(people, settings, keys);
+    const DynamicArray<Observation> pairs = MapPeople(people, settings, keys);
     ReduceGroups(pairs, groups);
     return people.get_length() - pairs.get_size();
 }
 
 // Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, Metric metric) {
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byAge) {
     Stats result;
     for (int i = 0; i < people.get_length(); ++i) {
-        int value = ValueOf(people.get(i), metric);
+        int value = ValueOf(people.get(i), byAge);
         if (value < group.first || value > group.last) continue;
         if (result.count == 0 || value < result.minimum) result.minimum = value;
         if (result.count == 0 || value > result.maximum) result.maximum = value;
@@ -167,7 +167,7 @@ Stats CountInGroup(const Sequence<Participant>& people, Interval group, Metric m
 DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
     DynamicArray<Stats> result;
     for (Interval key : MakeGroups(settings)) {
-        result.append(CountInGroup(people, key, settings.metric));
+        result.append(CountInGroup(people, key, settings.byAge));
     }
     return result;
 }

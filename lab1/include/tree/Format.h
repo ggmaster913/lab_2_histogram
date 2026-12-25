@@ -10,10 +10,8 @@ struct TreeFormat {
     char open[3]{}, close[3]{};
     // Разбирает шаблон для записи и чтения дерева. Для каждой позиции сохраняет букву и её разделители.
     explicit TreeFormat(const std::string &pattern) {
-        auto s = normalize_order(pattern);
+        std::string s = normalize_order(pattern);
         size_t pos = 0;
-        // Определяет, можно ли использовать символ как разделитель в шаблоне.
-        auto bracket = [](char c) { return c && std::string("()[]{}<>").find(c) != std::string::npos; };
         for (int i = 0; i < 3; ++i) {
             if (pos >= s.size())
                 fail();
@@ -33,6 +31,10 @@ struct TreeFormat {
         if (pos != s.size())
             fail();
         order_of(order);
+    }
+    // Определяет, можно ли использовать символ как разделитель в шаблоне.
+    static bool bracket(char c) {
+        return c && std::string("()[]{}<>").find(c) != std::string::npos;
     }
     // Прерывает разбор неверного шаблона и передаёт пример формата в меню.
     [[noreturn]] static void fail() {

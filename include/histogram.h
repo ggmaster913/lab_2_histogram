@@ -5,7 +5,7 @@
 #include "hash_dictionary.h"
 #include "LR2/mutableArraySequence.h"
 
-#include <cstdint>
+#include <cstddef>
 
 struct Participant {
     int age;      // полные годы
@@ -13,8 +13,6 @@ struct Participant {
     // Сравниваем и возраст, и рост участника.
     bool operator==(const Participant&) const = default;
 };
-
-enum class Metric { Age, Height };
 
 struct Interval {
     int first;
@@ -30,16 +28,12 @@ struct Interval {
 };
 
 struct IntervalHash {
-    // Получаем хеш двух границ. Номер бакета затем вычисляет BucketIndex.
+    // Нумеруем интервалы по правой границе, затем по левой. Нумерация начинается с 1.
     std::size_t operator()(Interval group) const {
-        // Умножаем начало на нечётную константу и сохраняем младшие 32 бита произведения.
-        std::uint32_t left = static_cast<std::uint32_t>(group.first) * 2654435761u;
-        // Сдвиг на один бит удваивает конец интервала и меняет положение его битов.
-        std::uint32_t right = static_cast<std::uint32_t>(group.last) << 1;
-        // XOR ставит единицу там, где биты двух чисел различаются.
-        std::uint32_t code = left ^ right;
-        // Нулевой хеш, например для [0, 0], заменяем на 2³⁰. При 8 бакетах индекс останется нулевым.
-        return code == 0 ? (1u << 30) : code;
+        const std::size_t first = group.first;
+        const std::size_t last = group.last;
+        const std::size_t before = last * (last + 1) / 2;
+        return before + first + 1;
     }
 };
 
@@ -48,7 +42,7 @@ struct Settings {
     int maxValue;
     int width;
     DynamicArray<int> boundaries{}; // только свои границы, последняя исключена
-    Metric metric = Metric::Age;
+    bool byAge = true; // true — по возрасту, false — по росту.
 };
 
 struct Stats {
@@ -71,13 +65,13 @@ using AvlGroups = AvlDictionary<Interval, Stats>;
 using HashGroups = HashDictionary<Interval, Stats, IntervalHash>;
 
 // Выбираем возраст или рост из одной записи.
-int ValueOf(const Participant& person, Metric metric);
+int ValueOf(const Participant& person, bool byAge);
 // Возвращаем допустимые границы выбранного показателя.
-Interval Limits(Metric metric);
+Interval Limits(bool byAge);
 // Создаём список участников. Зерно позволяет повторить опыт на тех же данных.
 People Generate(int count, int minAge, int maxAge, unsigned seed);
 // Подготавливаем заданные вручную границы с учётом последнего значения.
-Settings CustomSettings(DynamicArray<int> boundaries, bool includeLast, Metric metric = Metric::Age);
+Settings CustomSettings(DynamicArray<int> boundaries, bool includeLast, bool byAge = true);
 // Строим упорядоченный список интервалов с включёнными концами.
 DynamicArray<Interval> MakeGroups(const Settings& settings);
 // Возвращаем номер группы с нуля или −1 для значения вне диапазона.
@@ -85,7 +79,7 @@ int GroupNumber(int value, const Settings& settings);
 // Заполняем выбранный словарь и возвращаем число пропущенных участников.
 int BuildHistogram(const Sequence<Participant>& people, const Settings& settings, Groups& groups);
 // Перебором вычисляем статистику одного интервала для проверки словаря.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, Metric metric);
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, bool byAge);
 // Получаем контрольные результаты в порядке следования интервалов.
 DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
 // Сверяем записи словаря и количество пропусков с результатом перебора.

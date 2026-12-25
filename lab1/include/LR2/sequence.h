@@ -139,12 +139,12 @@ template<class T>
 Sequence<T>* Sequence<T>::concat(const Sequence<T> &list) const {
     Sequence<T> *result = this->create_empty_sequence();
 
-    auto it1 = this->get_enumerator();
+    IEnumerator<T>* it1 = this->get_enumerator();
     while (it1->has_more_elements())
         result->append_internal(it1->next());
     delete it1;
 
-    auto it2 = list.get_enumerator();
+    IEnumerator<T>* it2 = list.get_enumerator();
     while (it2->has_more_elements())
         result->append_internal(it2->next());
     delete it2;
@@ -162,7 +162,7 @@ Sequence<T>* Sequence<T>::get_sub_sequence(int startIndex, int endIndex) const {
 
     Sequence<T> *subSequence = this->create_empty_sequence();
 
-    auto it = this->get_enumerator();
+    IEnumerator<T>* it = this->get_enumerator();
     int index = 0;
 
     while (it->has_more_elements() && index <= endIndex) {
@@ -183,7 +183,7 @@ template<class T>
 Sequence<T>* Sequence<T>::map(T (*func)(const T&)) const {
     Sequence<T> *result = this->create_empty_sequence();
 
-    auto it = this->get_enumerator();
+    IEnumerator<T>* it = this->get_enumerator();
     while (it->has_more_elements())
         result->append_internal(func(it->next()));
 
@@ -196,7 +196,7 @@ template<class T>
 Sequence<T>* Sequence<T>::where(bool (*pred)(const T&)) const {
     Sequence<T> *result = this->create_empty_sequence();
 
-    auto it = this->get_enumerator();
+    IEnumerator<T>* it = this->get_enumerator();
     while (it->has_more_elements()) {
         const T& value = it->next();
         if (pred(value))
@@ -212,7 +212,7 @@ template<class T>
 T Sequence<T>::reduce(T (*func)(const T&, const T&), const T& init_value) const {
     T value = init_value;
 
-    auto it = this->get_enumerator();
+    IEnumerator<T>* it = this->get_enumerator();
     while (it->has_more_elements())
         value = func(value, it->next());
 
@@ -235,8 +235,8 @@ bool Sequence<T>::operator==(const Sequence<T> &other) const {
     if (this->get_length() != other.get_length())
         return false;
 
-    auto it1 = this->get_enumerator();
-    auto it2 = other.get_enumerator();
+    IEnumerator<T>* it1 = this->get_enumerator();
+    IEnumerator<T>* it2 = other.get_enumerator();
 
     bool equal = true;
     while (it1->has_more_elements() && it2->has_more_elements()) {

@@ -137,6 +137,9 @@ private:
     using Frame = traversal::Frame<Node>;
     using Cursor = traversal::Cursor<Node>;
 
+    // Читает начало ветви при восстановлении дерева из строки.
+    void read_branch(std::istream &in, Stack<Frame> &stack, Node *&dest, Node *parent);
+
     // Копируем связи напрямую. Повторная вставка могла бы изменить форму.
     void clone(Node *source) {
         if (!source)
@@ -148,7 +151,9 @@ private:
         root = new Node(source->value);
         pending.push({source, root});
         while (!pending.empty()) {
-            auto [s, d] = pending.pop();
+            Pair pair = pending.pop();
+            Node *s = pair.src;
+            Node *d = pair.dst;
             ++count;
             d->height = s->height;
             if (Node *left = s->left_child()) {
@@ -229,7 +234,7 @@ public:
     bool is_empty() const override { return !root; }
     // Словарь может проверить наличие ключа и получить запись за один спуск.
     const T *try_find(const T &x) const {
-        auto n = lookup(x);
+        Node *n = lookup(x);
         return n ? &n->value : nullptr;
     }
     // Проверяем наличие ключа по результату поиска узла.
@@ -468,7 +473,7 @@ public:
     // Создаёт перечислитель с выбранным порядком. Его также освобождает вызывающий код.
     IEnumerator<T> *get_enumerator(const std::string &s) const { return new TreeEnumerator(*this, s); }
 
-    // Применяет действие к каждому значению. Общий цикл для вывода, map, where, reduce и объединения.
+    // Применяет действие к каждому значению. Порядок обхода задаёт вызывающий код.
     template <typename F> void traverse(const std::string &s, F action) const {
         TreeEnumerator it(*this, s);
         while (it.has_more_elements())
@@ -478,26 +483,32 @@ public:
     template <typename F> BinarySearchTreeBase map(F f) const {
         BinarySearchTreeBase result(less);
         // Преобразование может поменять порядок ключей или создать дубликаты.
-        traverse("КЛП", [&](const T &x) { result.insert(f(x)); });
+        TreeEnumerator it(*this, "КЛП");
+        while (it.has_more_elements())
+            result.insert(f(it.next()));
         return result;
     }
     // Копирует в новое дерево только значения, для которых предикат вернул true.
     template <typename F> BinarySearchTreeBase where(F pred) const {
         BinarySearchTreeBase result(less);
-        traverse("КЛП", [&](const T &x) {
+        TreeEnumerator it(*this, "КЛП");
+        while (it.has_more_elements()) {
+            const T &x = it.next();
             if (pred(x))
                 result.insert(x);
-        });
+        }
         return result;
     }
     // Накапливает результат в выбранном порядке. Для пустого дерева возвращает начальное значение.
     template <typename F, typename R> R reduce(F f, R init, const std::string &order = "ЛКП") const {
-        traverse(order, [&](const T &x) { init = f(x, init); });
+        TreeEnumerator it(*this, order);
+        while (it.has_more_elements())
+            init = f(it.next(), init);
         return init;
     }
     // Создаёт независимую копию ветви с указанным ключом в корне.
     BinarySearchTreeBase get_subtree(const T &x) const {
-        auto n = lookup(x);
+        Node *n = lookup(x);
         if (!n)
             throw std::out_of_range("Ключ не найден");
         BinarySearchTreeBase result(less);
@@ -521,8 +532,11 @@ public:
     }
     // Добавляет ключи второго дерева в текущее. При совпадении ключей сохраняет исходное значение.
     BinarySearchTreeBase &operator+=(const BinarySearchTreeBase &b) {
-        if (this != &b)
-            b.traverse("КЛП", [&](const T &x) { insert(x); });
+        if (this == &b)
+            return *this;
+        TreeEnumerator it(b, "КЛП");
+        while (it.has_more_elements())
+            insert(it.next());
         return *this;
     }
     // Создаёт объединение в копии левого дерева, сохраняя оба исходных дерева.
@@ -537,7 +551,7 @@ public:
         Cursor c(root, "LKR");
         Node *prev = nullptr;
         int size = 0;
-        while (auto n = c.advance()) {
+        while (Node *n = c.advance()) {
             Node *left = n->left_child(), *right = n->right_child();
             if ((!is_threaded() && (n->leftThread || n->rightThread)) ||
                 (prev && !less(prev->value, n->value)) || (left && left->parent != n) ||

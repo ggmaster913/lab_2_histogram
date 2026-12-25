@@ -82,7 +82,7 @@ TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
 
 // При шаге 1 все участники одного возраста должны попасть в одну группу.
 TEST(HistogramTest, UnitWidthAndIdenticalAges) {
-    const auto ages = Generate(30, 20, 20, 42);
+    const People ages = Generate(30, 20, 20, 42);
     HashGroups table;
     EXPECT_EQ(BuildHistogram(ages, {19, 21, 1}, table), 0);
     EXPECT_EQ(table.Get({19, 19}).count, 0);
@@ -92,7 +92,7 @@ TEST(HistogramTest, UnitWidthAndIdenticalAges) {
 
 // Для нескольких значений шага сверяем оба словаря с независимым перебором.
 TEST(HistogramTest, CountsAgreeWithIndependentScan) {
-    const auto ages = Generate(1500, 0, 120, 42);
+    const People ages = Generate(1500, 0, 120, 42);
     AvlGroups tree;
     HashGroups table;
     for (int width : {1, 3, 5, 12, 121}) {
@@ -101,7 +101,7 @@ TEST(HistogramTest, CountsAgreeWithIndependentScan) {
         ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
         int total = 0;
         for (Interval group : MakeGroups(settings)) {
-            int expected = CountInGroup(ages, group, Metric::Age).count;
+            int expected = CountInGroup(ages, group, settings.byAge).count;
             EXPECT_EQ(tree.Get(group).count, expected);
             EXPECT_EQ(table.Get(group).count, expected);
             total += expected;
@@ -203,8 +203,8 @@ TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
 
 // Меняем правило включения последней границы и сверяем последний интервал.
 TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
-    auto inclusive = CustomSettings({18, 21, 27, 28}, true);
-    auto exclusive = CustomSettings({18, 21, 27, 28}, false);
+    Settings inclusive = CustomSettings({18, 21, 27, 28}, true);
+    Settings exclusive = CustomSettings({18, 21, 27, 28}, false);
     EXPECT_EQ(MakeGroups(inclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 28}}));
     EXPECT_EQ(MakeGroups(exclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 27}}));
     EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (DynamicArray<Interval>{{0, 120}}));
@@ -227,12 +227,12 @@ TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     AvlGroups tree;
     HashGroups table;
     for (bool includeLast : {true, false}) {
-        auto settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
+        Settings settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
         int skipped = includeLast ? 2 : 3;
         ASSERT_EQ(BuildHistogram(ages, settings, tree), skipped);
         ASSERT_EQ(BuildHistogram(ages, settings, table), skipped);
-        for (auto group : MakeGroups(settings)) {
-            int expected = CountInGroup(ages, group, Metric::Age).count;
+        for (Interval group : MakeGroups(settings)) {
+            int expected = CountInGroup(ages, group, settings.byAge).count;
             EXPECT_EQ(tree.Get(group).count, expected);
             EXPECT_EQ(table.Get(group).count, expected);
         }
@@ -241,26 +241,27 @@ TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     }
 }
 
+// Проверяем чтение и изменение значения через две версии TryGet.
+static void CheckTryGet(IDictionary<Interval, int>& dict) {
+    const IDictionary<Interval, int>& readOnly = dict;
+    EXPECT_EQ(readOnly.TryGet({1, 2}), nullptr);
+    EXPECT_THROW(dict.At({1, 2}), std::out_of_range);
+    dict.Add({1, 2}, 0);
+    int* count = dict.TryGet({1, 2});
+    ASSERT_NE(count, nullptr);
+    EXPECT_EQ(*count, 0);
+    ++(*count);
+    EXPECT_EQ(readOnly.Get({1, 2}), 1);
+    dict.Remove({1, 2});
+    EXPECT_EQ(dict.TryGet({1, 2}), nullptr);
+}
+
 // Отличаем существующую пару с нулевым значением от отсутствующего ключа.
 TEST(Dictionary, TryGetDistinguishesMissingFromZero) {
     Tree tree;
     Table table;
-    // Проверяем чтение и изменение значения через две версии TryGet.
-    auto check = [](IDictionary<Interval, int>& dict) {
-        const auto& readOnly = dict;
-        EXPECT_EQ(readOnly.TryGet({1, 2}), nullptr);
-        EXPECT_THROW(dict.At({1, 2}), std::out_of_range);
-        dict.Add({1, 2}, 0);
-        int* count = dict.TryGet({1, 2});
-        ASSERT_NE(count, nullptr);
-        EXPECT_EQ(*count, 0);
-        ++(*count);
-        EXPECT_EQ(readOnly.Get({1, 2}), 1);
-        dict.Remove({1, 2});
-        EXPECT_EQ(dict.TryGet({1, 2}), nullptr);
-    };
-    check(tree);
-    check(table);
+    CheckTryGet(tree);
+    CheckTryGet(table);
 }
 
 // После удаления корня с двумя детьми проверяем баланс и сохранность остальных записей.
@@ -306,33 +307,35 @@ TEST(StatsTest, EmptyAndMergedGroups) {
 
 // На одних людях проверяем группировку по возрасту и росту с учётом пропусков.
 TEST(Histogram, AgeHeightAndOutside) {
+    const bool byAge = false; // Для проверки группировки по росту.
     const Participant input[] = {{18, 150}, {20, 175}, {20, 160}, {31, 180}};
     People people(input, 4);
     HashGroups table;
     EXPECT_EQ(BuildHistogram(people, {18, 28, 3}, table), 1);
     EXPECT_EQ(table.Get({18, 20}), (Stats{3, 58, 18, 20}));
     EXPECT_EQ(table.Get({21, 23}), Stats{});
-    auto settings = CustomSettings({150, 160, 180}, true, Metric::Height);
+    Settings settings = CustomSettings({150, 160, 180}, true, byAge);
     EXPECT_EQ(BuildHistogram(people, settings, table), 0);
     EXPECT_EQ(table.Get({150, 159}), (Stats{1, 150, 150, 150}));
     EXPECT_EQ(table.Get({160, 180}), (Stats{3, 515, 160, 180}));
     EXPECT_FALSE(table.ContainsKey({18, 20}));
-    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, Metric::Height)), (DynamicArray<Interval>{{300,300}}));
-    EXPECT_THROW(CustomSettings({0,50}, true, Metric::Height), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({50,301}, true, Metric::Height), std::invalid_argument);
+    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, byAge)), (DynamicArray<Interval>{{300,300}}));
+    EXPECT_THROW(CustomSettings({0,50}, true, byAge), std::invalid_argument);
+    EXPECT_THROW(CustomSettings({50,301}, true, byAge), std::invalid_argument);
 }
 
 // Сверяем результаты на сгенерированных данных с контрольным подсчётом.
 TEST(Histogram, RandomAgainstScan) {
+    const bool byAge = false; // Для проверки группировки по росту.
     AvlGroups tree;
     HashGroups table;
     for (unsigned seed = 0; seed < 14; ++seed) {
         People people = Generate(300, 0, 120, seed);
-        const Settings configs[] = {{0,120,1}, {10,90,7}, {145,205,8,{},Metric::Height},
-                  CustomSettings({120,150,157,198,212}, false, Metric::Height), CustomSettings({0,1,5,40,55,120}, true)};
-        for (const auto& settings : configs) {
-            auto keys = MakeGroups(settings);
-            auto expected = ScanAll(people, settings);
+        const Settings configs[] = {{0,120,1}, {10,90,7}, {145,205,8,{},byAge},
+                  CustomSettings({120,150,157,198,212}, false, byAge), CustomSettings({0,1,5,40,55,120}, true)};
+        for (const Settings& settings : configs) {
+            DynamicArray<Interval> keys = MakeGroups(settings);
+            DynamicArray<Stats> expected = ScanAll(people, settings);
             Groups* dictionaries[] = {&tree, &table};
             for (Groups* dict : dictionaries) {
                 int skipped = BuildHistogram(people, settings, *dict);
@@ -345,12 +348,12 @@ TEST(Histogram, RandomAgainstScan) {
 
 // Подставляем неверные пропуски, сумму и число групп, чтобы проверить саму функцию Verify.
 TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
-    auto people = Ages({18,20,25});
+    People people = Ages({18,20,25});
     Settings settings{18,20,3};
     AvlGroups tree;
     int skipped = BuildHistogram(people, settings, tree);
-    auto expected = ScanAll(people, settings);
-    auto keys = MakeGroups(settings);
+    DynamicArray<Stats> expected = ScanAll(people, settings);
+    DynamicArray<Interval> keys = MakeGroups(settings);
     EXPECT_THROW(Verify(tree, keys, expected, 3, 0), std::logic_error);
     ++tree.At({18,20}).sum;
     EXPECT_THROW(Verify(tree, keys, expected, 3, skipped), std::logic_error);
@@ -358,17 +361,41 @@ TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
     EXPECT_THROW(Verify(tree, keys, expected, 3, skipped), std::logic_error);
 }
 
-// На реальных интервалах проверяем коллизию при 8 бакетах и её исчезновение при 16.
+// Бакет 0 допустим даже при положительном коде интервала.
+TEST(Hash, PositiveCodeAndBucketZero) {
+    IntervalHash hash;
+    EXPECT_EQ(hash({0, 0}), 1);
+    EXPECT_EQ(hash({1, 3}), 8);
+    Table table;
+    table.Add({0, 0}, 5);
+    table.Add({1, 3}, 7);
+    EXPECT_EQ(table.Get({0, 0}), 5);
+    EXPECT_EQ(table.Get({1, 3}), 7);
+}
+
+// Нумеруем все допустимые интервалы по порядку, включая одноточечные.
+TEST(Hash, CantorCodesForAllBounds) {
+    IntervalHash hash;
+    std::size_t expected = 1;
+    for (int last = 0; last <= 300; ++last) {
+        for (int first = 0; first <= last; ++first) {
+            ASSERT_EQ(hash({first, last}), expected);
+            ++expected;
+        }
+    }
+}
+
+// Два разных кода попадают в один бакет при 8 бакетах и в разные при 16.
 TEST(Dictionary, Hash) {
     IntervalHash hash;
-    EXPECT_GT(hash({0,0}), 0u);
-    EXPECT_EQ(hash({0,0}) % 8, 0u);
-    EXPECT_EQ(hash({18,20}) % 8, 2u);
-    EXPECT_EQ(hash({21,23}) % 8, 3u);
-    EXPECT_EQ(hash({24,26}) % 8, 4u);
-    EXPECT_EQ(hash({27,28}) % 8, 3u);
-    EXPECT_EQ(hash({21,23}) % 16, 11u);
-    EXPECT_EQ(hash({27,28}) % 16, 3u);
+    EXPECT_EQ(hash({21,23}), 298);
+    EXPECT_EQ(hash({27,28}), 434);
+    EXPECT_EQ(hash({18,20}) % 8, 5);
+    EXPECT_EQ(hash({21,23}) % 8, 2);
+    EXPECT_EQ(hash({24,26}) % 8, 0);
+    EXPECT_EQ(hash({27,28}) % 8, 2);
+    EXPECT_EQ(hash({21,23}) % 16, 10);
+    EXPECT_EQ(hash({27,28}) % 16, 2);
     Table table;
     table.Add({21,23}, 10);
     table.Add({27,28}, 20);
@@ -434,20 +461,25 @@ TEST(Containers, DynamicArrayGrowthAndCopy) {
     EXPECT_EQ(values.get(0), 42);
 }
 
+// Сравниваем число в узле с искомым значением.
+struct MatchesNumber {
+    int key;
+
+    bool operator()(int item) const {
+        return item == key;
+    }
+};
+
 // После удаления головы, хвоста и последнего узла проверяем состояние списка.
 TEST(Containers, LinkedListRemovesHeadTailAndLastNode) {
     const int keys[] = {1, 9, 17};
     LinkedList<int> chain(keys, 3);
-    // Удаляем первое совпадение с заданным ключом.
-    auto remove = [&](int key) {
-        return chain.RemoveFirst([&](int item) { return item == key; });
-    };
-    EXPECT_TRUE(remove(1));
+    EXPECT_TRUE(chain.RemoveFirst(MatchesNumber{1}));
     EXPECT_EQ(chain.GetFirst(), 9);
-    EXPECT_TRUE(remove(17));
+    EXPECT_TRUE(chain.RemoveFirst(MatchesNumber{17}));
     EXPECT_EQ(chain.GetLast(), 9);
-    EXPECT_FALSE(remove(17));
-    EXPECT_TRUE(remove(9));
+    EXPECT_FALSE(chain.RemoveFirst(MatchesNumber{17}));
+    EXPECT_TRUE(chain.RemoveFirst(MatchesNumber{9}));
     EXPECT_EQ(chain.GetLength(), 0);
     EXPECT_THROW(chain.GetFirst(), std::out_of_range);
     EXPECT_THROW(chain.GetLast(), std::out_of_range);

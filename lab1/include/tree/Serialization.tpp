@@ -12,7 +12,9 @@ std::string BinarySearchTreeBase<T, Compare, Balance>::to_string(const std::stri
     Stack<Frame> stack;
     stack.push({root, 0});
     while (!stack.empty()) {
-        auto [n, step] = stack.pop();
+        Frame frame = stack.pop();
+        Node *n = frame.node;
+        int step = frame.step;
         if (!n) {
             out << '#';
             continue;
@@ -36,6 +38,27 @@ std::string BinarySearchTreeBase<T, Compare, Balance>::to_string(const std::stri
     return out.str();
 }
 
+// Сверяет очередной разделитель с шаблоном, если для этой позиции задан символ.
+inline void expect_separator(std::istream &in, char ch) {
+    if (ch && in.get() != ch)
+        throw std::invalid_argument("Нарушена структура строки");
+}
+
+// Узлы сразу принадлежат временному дереву. При ошибке его деструктор всё освободит.
+template <typename T, typename Compare, typename Balance>
+void BinarySearchTreeBase<T, Compare, Balance>::read_branch(
+    std::istream &in, Stack<Frame> &stack, Node *&dest, Node *parent) {
+    if (in.peek() == '#') {
+        in.get();
+        return;
+    }
+    if (in.peek() == EOF)
+        throw std::invalid_argument("Неожиданный конец строки");
+    dest = new Node(T{}, parent);
+    ++count;
+    stack.push({dest, 0});
+}
+
 // Восстанавливает связи без повторной вставки и проверяет готовое дерево перед возвратом.
 template <typename T, typename Compare, typename Balance>
 BinarySearchTreeBase<T, Compare, Balance>
@@ -45,42 +68,26 @@ BinarySearchTreeBase<T, Compare, Balance>::from_string(const std::string &text,
     std::istringstream in(text);
     BinarySearchTreeBase result(cmp);
     Stack<Frame> stack;
-    // Сверяет очередной разделитель с шаблоном, если для этой позиции задан символ.
-    auto expect = [&](char ch) {
-        if (ch && in.get() != ch)
-            throw std::invalid_argument("Нарушена структура строки");
-    };
-    // Узлы сразу принадлежат временному дереву. При ошибке его деструктор всё освободит.
-    // Читает начало ветви. Для непустой ветви создаёт узел и откладывает его разбор в стеке.
-    auto read_branch = [&](Node *&dest, Node *parent) {
-        if (in.peek() == '#') {
-            in.get();
-            return;
-        }
-        if (in.peek() == EOF)
-            throw std::invalid_argument("Неожиданный конец строки");
-        dest = new Node(T{}, parent);
-        ++result.count;
-        stack.push({dest, 0});
-    };
-    read_branch(result.root, nullptr);
+    result.read_branch(in, stack, result.root, nullptr);
     while (!stack.empty()) {
-        auto [n, step] = stack.pop();
+        Frame frame = stack.pop();
+        Node *n = frame.node;
+        int step = frame.step;
         int i = step / 2;
         if (step < 5)
             stack.push({n, step + 1});
         if (step % 2) {
-            expect(fmt.close[i]);
+            expect_separator(in, fmt.close[i]);
             if (step == 5)
                 update(n);
         } else {
-            expect(fmt.open[i]);
+            expect_separator(in, fmt.open[i]);
             char action = fmt.order[i];
             if (action == 'K') {
                 n->value = Codec<T>::read(in);
                 validate(n->value);
             } else
-                read_branch(action == 'L' ? n->left : n->right, n);
+                result.read_branch(in, stack, action == 'L' ? n->left : n->right, n);
         }
     }
     in >> std::ws;
@@ -106,7 +113,10 @@ void BinarySearchTreeBase<T, Compare, Balance>::print(std::ostream &out, int lim
     Stack<Row> stack;
     stack.push({root, 0, '*'});
     while (!stack.empty() && limit-- > 0) {
-        auto [n, depth, side] = stack.pop();
+        Row row = stack.pop();
+        Node *n = row.node;
+        int depth = row.depth;
+        char side = row.side;
         out << std::string(depth * 3, ' ') << side << " ";
         Codec<T>::write(out, n->value);
         out << "  h=" << height(n) << "  b=" << factor(n) << '\n';
