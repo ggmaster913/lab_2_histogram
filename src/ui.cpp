@@ -165,7 +165,7 @@ public:
 class Window : public QWidget {
     People people;
     // Окно сохраняет рассчитанную гистограмму между событиями.
-    NumericHistogram current{true, {18, 28, 3}};
+    NumericHistogram current{true, NumericRule{{18, 28, 3}}};
     QComboBox *metric = new QComboBox, *method = new QComboBox, *mode = new QComboBox;
     QSpinBox *low = number(0,120,18), *high = number(0,120,28), *widthBox = number(1,121,3);
     QLineEdit* bounds = new QLineEdit("18 21 27 28");
@@ -201,7 +201,7 @@ class Window : public QWidget {
         try {
             Settings cfg = settings();
             const bool hash = method->currentIndex() == 0;
-            current.Configure(hash, cfg);
+            current.Configure(hash, NumericRule{cfg});
             current.BuildHistogram(people);
             Verify(current, ScanAll(people, cfg), people.get_length());
             int skipped = current.Skipped();
@@ -338,7 +338,7 @@ class Window : public QWidget {
             QString name = line.trimmed();
             if (!name.isEmpty()) names.append(name.toStdString());
         }
-        SurnameHistogram histogram(method->currentIndex() == 0);
+        SurnameHistogram histogram(method->currentIndex() == 0, SurnameRule{BySurname});
         histogram.BuildHistogram(names);
         QDialog dialog(this);
         dialog.setWindowTitle("Частоты фамилий");

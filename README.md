@@ -94,15 +94,18 @@ classDiagram
         +Clear()
     }
     Histogram *-- IDictionary : хранит результат
-    Histogram <|-- NumericHistogram
-    Histogram <|-- SurnameHistogram
+    Histogram *-- Rule : хранит правило
+    Histogram ..> NumericRule : вариант для чисел
+    Histogram ..> CategoryRule : вариант для категорий
     IDictionary <|-- AvlDictionary
     IDictionary <|-- HashDictionary
     AvlDictionary *-- AVLTree : дерево из ЛР 1
     HashDictionary *-- Bucket : списки пар
 ```
 
-Объект `Histogram<Key, Value>` владеет одним словарём через поле `groups`. Метод `Add` вызывает `TryGet`, а затем добавляет новую группу или объединяет данные с помощью `Merge`. Реализация словаря выбирается при создании объекта. Вызов `BuildHistogram` заменяет результаты предыдущего подсчёта.
+Объект `Histogram<T, Rule>` хранит правило группировки и владеет одним словарём через поле `groups`. В `MapPeople` правило определяет ключ и вклад записи. Метод `ReduceGroups` вызывает `TryGet`, а затем добавляет новую группу или объединяет данные с помощью `Merge`. Реализация словаря выбирается при создании объекта. Вызов `BuildHistogram` заменяет результаты предыдущего подсчёта.
+
+`NumericHistogram` и `SurnameHistogram` — короткие имена двух вариантов одного шаблона. [Правило](include/histogram_rules.h) можно менять независимо от словаря. В [тесте с книгами](tests/lab_tests.cpp) один и тот же класс группирует книги сначала по году, затем по числу страниц.
 
 Для `SurnameHistogram` ключом служит фамилия. Сравнение точное, регистр важен. Уникальные фамилии упорядочиваются только для вывода. При наличии локали `ru_RU.UTF-8` используется русский порядок сортировки, иначе стандартный порядок строк. Имена вводятся отдельно от числовых данных.
 
@@ -149,7 +152,8 @@ ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ct
 | [dictionary.h](include/dictionary.h) | Абстрактный словарь и общие операции поиска |
 | [avl_dictionary.h](include/avl_dictionary.h) | Адаптер дерева и сравнение ключей |
 | [hash_dictionary.h](include/hash_dictionary.h) | Бакеты, цепочки, поиск, вставка, удаление и перестройка |
-| [histogram.h](include/histogram.h), [histogram.cpp](src/histogram.cpp) | Участник, показатель, интервалы, хеш, генерация, Map–Reduce и контроль |
+| [histogram.h](include/histogram.h) | Общий класс гистограммы, Map–Reduce, доступ к результату |
+| [histogram_rules.h](include/histogram_rules.h), [histogram.cpp](src/histogram.cpp) | Правила для чисел и категорий, настройки, интервалы, генерация и контроль |
 | [ui.cpp](src/ui.cpp) | Графическое окно Qt, отображение частот и статистики, ввод и сравнение словарей |
 | [main.cpp](src/main.cpp) | Ввод, выбор показателя и словаря, печать результата |
 | [benchmark.h](include/benchmark.h), [benchmark.cpp](src/benchmark.cpp) | Эксперименты, чередование запусков, время, CSV |

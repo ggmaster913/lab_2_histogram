@@ -122,7 +122,7 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
 
 // Консоль строит объект и читает готовые частоты через публичные методы.
 void ShowHistogram(const People& people, const Settings& settings, bool useHash) {
-    NumericHistogram histogram(useHash, settings);
+    NumericHistogram histogram(useHash, NumericRule{settings});
     histogram.BuildHistogram(people);
     Verify(histogram, ScanAll(people, settings), people.get_length());
     int skipped = histogram.Skipped();
@@ -167,7 +167,7 @@ void ShowSurnames() {
         if (first != std::string::npos)
             names.append(name.substr(first, name.find_last_not_of(" \t") - first + 1));
     }
-    SurnameHistogram histogram(ReadStorage());
+    SurnameHistogram histogram(ReadStorage(), SurnameRule{BySurname});
     histogram.BuildHistogram(names);
     for (int i = 0; i < histogram.GetCount(); ++i) {
         const std::string& key = histogram.GetGroup(i);

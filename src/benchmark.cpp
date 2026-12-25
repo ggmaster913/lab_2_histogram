@@ -88,7 +88,7 @@ struct Experiment {
     // Измеряем построение объекта, проверяем статистику вне таймера.
     Timing Measure(bool useHash) const {
         Clock::time_point start = Clock::now();
-        NumericHistogram histogram(useHash, settings);
+        NumericHistogram histogram(useHash, NumericRule{settings});
         histogram.BuildHistogram(people);
         double build = Elapsed(start);
         Verify(histogram, expected, people.get_length());

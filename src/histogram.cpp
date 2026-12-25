@@ -1,7 +1,4 @@
 #include "histogram.h"
-#include "avl_dictionary.h"
-#include "hash_dictionary.h"
-#include <functional>
 
 #include <algorithm>
 #include <locale>
@@ -11,19 +8,6 @@
 // У числовой группы ключом служит её начало. Код положителен даже для нуля.
 std::size_t IntervalHash(const int& first) {
     return static_cast<std::size_t>(first) + 1;
-}
-
-// Для строки используем стандартный хеш. Бакеты и цепочки остаются нашими.
-static std::size_t SurnameHash(const std::string& name) {
-    return std::hash<std::string>{}(name);
-}
-
-// Конкретный словарь выбираем только при создании гистограммы.
-template<class Key, class Value>
-static IDictionary<Key, Value>* MakeDictionary(
-        bool useHash, std::size_t (*hash)(const Key&)) {
-    if (useHash) return new HashDictionary<Key, Value>(hash);
-    return new AvlDictionary<Key, Value>();
 }
 
 // Извлекаем один показатель из записи.
@@ -86,15 +70,17 @@ Settings::Settings(int first, int last, int step, bool age)
     bounds.append(last);
 }
 
-// Проверяем пользовательские границы до преобразования конца диапазона.
-static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool age) {
-    const int size = bounds.get_size() - 1;
-    Interval limits = Limits(age);
-    if (size < 1 || bounds[0] < limits.first || bounds[size] > limits.last + !includeLast)
+// Проверяем, что есть хотя бы две границы, они допустимы и строго возрастают.
+static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
+    Interval limits = Limits(byAge);
+    if (bounds.get_size() < 2 || bounds[0] < limits.first ||
+        bounds[bounds.get_size() - 1] > limits.last + (includeLast ? 0 : 1)) {
         throw std::invalid_argument("Проверьте число границ и пределы показателя");
-    for (int i = 1; i <= size; ++i) {
-        if (bounds[i] <= bounds[i - 1])
+    }
+    for (int i = 1; i < bounds.get_size(); ++i) {
+        if (bounds[i] <= bounds[i - 1]) {
             throw std::invalid_argument("Границы должны строго возрастать");
+        }
     }
 }
 
@@ -133,76 +119,18 @@ int GroupNumber(int value, const Settings& settings) {
     return static_cast<int>(right - begin) - 1;
 }
 
-// В промежуточной записи хранится только начало группы.
-struct Observation {
-    int key;
-    Stats stats;
-};
-
-// Map записывает начало группы и статистику наблюдения.
-static DynamicArray<Observation> MapPeople(const Sequence<Participant>& people,
-                                          const Settings& settings) {
-    DynamicArray<Observation> pairs;
-    pairs.reserve(people.get_length());
-    for (int i = 0; i < people.get_length(); ++i) {
-        int value = settings.ValueOf(people.get(i));
-        int number = GroupNumber(value, settings);
-        if (number >= 0) pairs.append({settings.First(number), {1, value, value, value}});
-    }
-    return pairs;
+// Одно наблюдение даёт частоту 1, сумму, минимум и максимум.
+bool NumericRule::Map(const Participant& person, Observation<int, Stats>& pair) const {
+    int value = settings.ValueOf(person);
+    int number = GroupNumber(value, settings);
+    if (number < 0) return false;
+    pair = {settings.First(number), {1, value, value, value}};
+    return true;
 }
 
-// При обычном запуске достаточно выбрать способ хранения.
-NumericHistogram::NumericHistogram(bool useHash, const Settings& config)
-    : NumericHistogram(MakeDictionary<int, Stats>(useHash, IntervalHash), config) {}
-
-// Можно передать и другой словарь, реализующий тот же интерфейс.
-NumericHistogram::NumericHistogram(Groups* dictionary, const Settings& config)
-    : Histogram(dictionary), settings(config) {
-    if (GetCount() != 0) Clear();
-}
-
-// Окно сохраняет объект гистограммы и меняет только параметры и словарь.
-void NumericHistogram::Configure(bool useHash, const Settings& config) {
-    settings = config;
-    ReplaceDictionary(MakeDictionary<int, Stats>(useHash, IntervalHash));
-    skipped = 0;
-}
-
-// После сброса сохраняются настройки, но нет ни групп, ни пропусков.
-void NumericHistogram::Clear() {
-    Histogram::Clear();
-    skipped = 0;
-}
-
-// Возвращаем ключ только для уже построенной группы.
-int NumericHistogram::GetGroup(int i) const {
-    if (i < 0 || i >= GetCount()) throw std::out_of_range("Нет такой группы");
-    return settings.First(i);
-}
-
-// Reduce объединяет статистику всех наблюдений с одним ключом.
-void NumericHistogram::ReduceGroups(const DynamicArray<Observation>& pairs) {
-    for (const Observation& pair : pairs) Add(pair.key, pair.stats);
-}
-
-// Сначала создаём даже пустые группы. Повторный запуск заменяет прежний результат.
-void NumericHistogram::BuildHistogram(const Sequence<Participant>& people) {
-    Clear();
-    for (int i = 0; i < settings.Size(); ++i) Add(settings.First(i), Stats{});
-    const DynamicArray<Observation> pairs = MapPeople(people, settings);
-    ReduceGroups(pairs);
-    skipped = people.get_length() - pairs.get_size();
-}
-
-// В строковой гистограмме ключом служит фамилия.
-SurnameHistogram::SurnameHistogram(bool useHash)
-    : Histogram(MakeDictionary<std::string, Frequency>(useHash, SurnameHash)) {}
-
-// Вместе со счётчиками сбрасываем порядок вывода.
-void SurnameHistogram::Clear() {
-    Histogram::Clear();
-    names.resize(0);
+// В отдельном списке фамилий ключ совпадает со строкой.
+std::string BySurname(const std::string& name) {
+    return name;
 }
 
 // В русской локали буква Ё идёт после Е. На системах без неё доступна обычная сортировка.
@@ -214,14 +142,9 @@ static std::locale SurnameOrder() {
     }
 }
 
-// В список вывода добавляем каждую фамилию один раз.
-void SurnameHistogram::BuildHistogram(const Sequence<std::string>& people) {
-    Clear();
-    for (int i = 0; i < people.get_length(); ++i) {
-        const std::string& name = people.get(i);
-        if (Add(name, Frequency{1})) names.append(name);
-    }
-    if (names.get_size() > 1) std::sort(names.begin(), names.end(), SurnameOrder());
+// Порядок вывода не зависит от того, в каком словаре считали частоты.
+void SortKeys(DynamicArray<std::string>& names) {
+    std::sort(names.begin(), names.end(), SurnameOrder());
 }
 
 // Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
@@ -249,7 +172,7 @@ DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings&
 
 // Контрольный подсчёт остаётся независимым от способа хранения.
 void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total) {
-    const Settings& settings = histogram.GetSettings();
+    const Settings& settings = histogram.Grouping().settings;
     if (settings.Size() != expected.get_size() || histogram.GetCount() != settings.Size())
         throw std::logic_error("Число групп не совпало");
     int included = 0;
