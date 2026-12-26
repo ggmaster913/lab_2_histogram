@@ -1,6 +1,6 @@
 #pragma once
 
-#include "histogram_rules.h"
+#include "rule.h"
 #include "dictionary.h"
 
 #include <utility>

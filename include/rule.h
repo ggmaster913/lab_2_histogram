@@ -1,6 +1,22 @@
 #pragma once
 
-#include "settings.h"
+#include "partition.h"
+#include "LR2/mutableArraySequence.h"
+
+#include <string>
+
+struct Participant {
+    int age;      // полные годы
+    int height;   // сантиметры
+    // Сравниваем и возраст, и рост участника.
+    bool operator==(const Participant&) const = default;
+};
+
+using Interval = KeyInterval<int>;
+
+using People = MutableArraySequence<Participant>;
+Interval Limits(bool byAge);
+People Generate(int count, int minAge, int maxAge, unsigned seed);
 
 // FIXED Для русских фамилий задаём воспроизводимый порядок с Ё после Е.
 struct SurnameLess {
@@ -21,6 +37,8 @@ struct Stats {
     long long sum = 0;
     int minimum = 0;
     int maximum = 0;
+
+    static Stats From(int value) { return {1, value, value, value}; }
 
     // При проверке результата сравниваем все четыре поля статистики.
     bool operator==(const Stats&) const = default;
@@ -60,27 +78,10 @@ public:
     virtual bool Map(const T& item, Observation<K, V>& pair) const = 0;
 };
 
-// Числовые группы известны до обхода списка, включая пустые интервалы.
-class NumericRule : public IRule<Participant, int, Stats> {
-    Settings settings;
-public:
-    explicit NumericRule(const Settings& config) : settings(config) {}
-
-    bool HasIntervals() const override { return true; }
-    int InitialCount() const override { return settings.Size(); }
-    // Начала уже есть в настройках, второй массив для них не создаём.
-    int GroupKey(int i, const DynamicArray<int>&) const override { return settings.First(i); }
-    Interval IntervalAt(int i, const DynamicArray<int>&) const override { return settings.Group(i); }
-    std::string MeasureName() const override { return settings.ByAge() ? "Возраст, лет" : "Рост, см"; }
-    Order Comparator() const override { return std::less<int>{}; }
-    NumericRule* Clone() const override { return new NumericRule(*this); }
-    HashFunction Hasher() const override { return IntervalHash; }
-    bool Map(const Participant& person, Observation<int, Stats>& pair) const override;
-};
-
-// У категории считаем только количество записей.
+// Частота подходит и для точных категорий, и для интервалов.
 struct Frequency {
     int count = 0;
+    static Frequency From(const auto&) { return {1}; }
     void Merge(const Frequency& other) { count += other.count; }
 };
 
@@ -88,7 +89,9 @@ struct Frequency {
 template<class K, class Compare>
 constexpr auto DefaultKeyHash() -> std::size_t (*)(const K&) {
     // Для произвольной эквивалентности хеш задаёт автор правила. АВЛ обходится без него.
-    if constexpr ((std::is_same_v<Compare, std::less<K>> || std::is_same_v<Compare, SurnameLess>)
+    if constexpr (std::is_same_v<K, int> && std::is_same_v<Compare, std::less<int>>)
+        return IntervalHash;
+    else if constexpr ((std::is_same_v<Compare, std::less<K>> || std::is_same_v<Compare, SurnameLess>)
                   && requires(const K& key) { std::hash<K>{}(key); })
         return [](const K& key) { return std::hash<K>{}(key); };
     else
@@ -97,7 +100,7 @@ constexpr auto DefaultKeyHash() -> std::size_t (*)(const K&) {
 
 // Функция select извлекает ключ из записи. Категории появляются по мере ввода.
 template<class T, class K, class Compare = std::less<K>>
-struct CategoryRule : IRule<T, K, Frequency> {
+class CategoryRule : public IRule<T, K, Frequency> {
 private:
     using Hash = typename IRule<T, K, Frequency>::HashFunction;
     Compare less;
@@ -105,7 +108,7 @@ private:
     K (*select)(const T&);
 
 public:
-    // Передаём обычную функцию, например BySurname.
+    // Функция выбирает точный ключ записи.
     explicit CategoryRule(K (*selector)(const T&), Hash fn = DefaultKeyHash<K, Compare>(), Compare order = {})
         : less(order), hash(fn), select(selector) {
         if (!select) throw std::invalid_argument("Нужна функция выбора категории");
@@ -126,7 +129,8 @@ public:
 
     // Любая запись добавляет единицу к частоте своего ключа.
     bool Map(const T& item, Observation<K, Frequency>& pair) const override {
-        pair = {select(item), {1}};
+        const K key = select(item);
+        pair = {key, Frequency::From(key)};
         return true;
     }
 };
@@ -136,36 +140,58 @@ using SurnameRule = CategoryRule<std::string, std::string, SurnameLess>;
 // В списке фамилий сама строка является ключом.
 std::string BySurname(const std::string& name);
 
-// FIXED Для любой упорядоченной характеристики ключ группы — её левая граница.
-template<class T, class K, class Compare = std::less<K>>
-class RangeRule : public IRule<T, K, Frequency> {
+// FIXED Правило извлекает признак, а разбиение находит интервал.
+template<class T, class K, class Value, class Compare = std::less<K>>
+class IntervalRule : public IRule<T, K, Value> {
+    using Hash = typename IRule<T, K, Value>::HashFunction;
+    using Selector = K (*)(const T&);
     Partition<K, Compare> partition;
-    using Hash = typename IRule<T, K, Frequency>::HashFunction;
+    Selector measure;
     Hash hash;
-    K (*select)(const T&);
 public:
-    RangeRule(const DynamicArray<K>& edges, K (*selector)(const T&), bool closed = true,
-              Hash fn = DefaultKeyHash<K, Compare>(), Compare order = {})
-        : partition(edges, closed, order), hash(fn), select(selector) {
-        if (!select) throw std::invalid_argument("Нужна функция выбора ключа");
+    IntervalRule(const Partition<K, Compare>& groups, Selector select,
+                 Hash fn = DefaultKeyHash<K, Compare>())
+        : partition(groups), measure(select), hash(fn) {
+        if (!measure) throw std::invalid_argument("Нужна функция выбора признака");
     }
-    typename IRule<T, K, Frequency>::Order Comparator() const override { return partition.Comparator(); }
-    RangeRule* Clone() const override { return new RangeRule(*this); }
+
+    IntervalRule(const DynamicArray<K>& edges, Selector select, bool closed = true,
+                 Hash fn = DefaultKeyHash<K, Compare>(), Compare order = {})
+        : IntervalRule(Partition<K, Compare>(edges, closed, order), select, fn) {}
+
+    const Partition<K, Compare>& Bounds() const { return partition; }
+    Selector GetMeasure() const { return measure; }
+    K ValueOf(const T& item) const { return measure(item); }
+    KeyInterval<K> Group(int i) const { return partition.Group(i); }
+
+    IntervalRule* Clone() const override { return new IntervalRule(*this); }
+    typename IRule<T, K, Value>::Order Comparator() const override { return partition.Comparator(); }
     Hash Hasher() const override { return hash; }
     bool HasIntervals() const override { return true; }
+    std::string MeasureName() const override { return {}; }
     int InitialCount() const override { return partition.Size(); }
     K GroupKey(int i, const DynamicArray<K>&) const override { return partition.First(i); }
-    K ValueOf(const T& item) const { return select(item); }
-    int IndexOf(const T& item) const { return partition.IndexOf(ValueOf(item)); }
-    bool Map(const T& item, Observation<K, Frequency>& pair) const override {
-        const int i = IndexOf(item);
+    KeyInterval<K> IntervalAt(int i, const DynamicArray<K>&) const override { return Group(i); }
+
+    bool Map(const T& item, Observation<K, Value>& pair) const override {
+        const K value = measure(item);
+        const int i = partition.IndexOf(value);
         if (i < 0) return false;
-        pair = {partition.First(i), {1}};
+        pair = {partition.First(i), Value::From(value)};
         return true;
     }
-    KeyInterval<K> Group(int i) const { return partition.Group(i); }
-    KeyInterval<K> IntervalAt(int i, const DynamicArray<K>&) const override { return Group(i); }
 };
+
+using NumericRule = IntervalRule<Participant, int, Stats>;
+template<class T, class K, class Compare = std::less<K>>
+using RangeRule = IntervalRule<T, K, Frequency, Compare>;
+
+// FIXED Только для возраста и роста показываем [18, 21) как [18, 20].
+template<> Interval NumericRule::Group(int i) const;
+template<> std::string NumericRule::MeasureName() const;
+bool ByAge(const NumericRule& rule);
+NumericRule UniformRule(int first, int last, int step, bool byAge = true);
+NumericRule CustomRule(const DynamicArray<int>& edges, bool closed, bool byAge = true);
 
 using SurnameRangeRule = RangeRule<std::string, std::string, SurnameLess>;
 std::string FirstLetter(const std::string& name);

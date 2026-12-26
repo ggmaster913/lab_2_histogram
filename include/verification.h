@@ -3,9 +3,9 @@
 #include "histogram.h"
 
 // Перебором вычисляем статистику одного интервала для проверки словаря.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings);
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, const NumericRule& rule);
 // Получаем контрольные результаты в порядке следования интервалов.
-DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
+DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const NumericRule& rule);
 // Сверяем частоты и пропуски с независимым подсчётом.
 void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total);
 

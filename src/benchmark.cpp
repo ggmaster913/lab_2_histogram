@@ -53,17 +53,17 @@ struct Measurements {
 // Храним номера групп вместо пар границ.
 struct Experiment {
     const People& people;
-    const Settings& settings;
+    const NumericRule& rule;
     DynamicArray<Stats> expected;
     DynamicArray<int> queries; // номера групп
     DynamicArray<int> answers;
 
-    // Выбираем номера из диапазона Settings::Size().
-    Experiment(const People& input, const Settings& config, int count)
-        : people(input), settings(config), expected(ScanAll(input, config)),
+    // Выбираем номера из диапазона NumericRule::InitialCount().
+    Experiment(const People& input, const NumericRule& config, int count)
+        : people(input), rule(config), expected(ScanAll(input, config)),
           queries(count), answers(count) {
         std::mt19937 random(seed);
-        std::uniform_int_distribution<int> choose(0, settings.Size() - 1);
+        std::uniform_int_distribution<int> choose(0, rule.InitialCount() - 1);
         for (int i = 0; i < count; ++i) {
             int index = choose(random);
             queries[i] = index;
@@ -80,7 +80,7 @@ struct Experiment {
                 actual[i] = histogram->GetStats(histogram->GetGroup(queries[i])).count;
         } else {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = CountInGroup(people, settings.Group(queries[i]), settings).count;
+                actual[i] = CountInGroup(people, rule.Group(queries[i]), rule).count;
         }
         double us = Elapsed(start);
         if (actual != answers) throw std::logic_error("Ошибка при поиске группы");
@@ -90,7 +90,7 @@ struct Experiment {
     // Измеряем построение объекта, проверяем статистику вне таймера.
     Timing Measure(DictionaryType storage) const {
         Clock::time_point start = Clock::now();
-        auto histogram = HistogramFactory::Numeric(storage, settings);
+        auto histogram = HistogramFactory::Create(storage, rule);
         histogram.BuildHistogram(people);
         double build = Elapsed(start);
         Verify(histogram, expected, people.get_length());
@@ -102,7 +102,7 @@ struct Experiment {
     // Измеряем прямой перебор. Каждый запрос заново просматривает весь список участников.
     Timing Linear() const {
         Clock::time_point start = Clock::now();
-        DynamicArray<Stats> result = ScanAll(people, settings);
+        DynamicArray<Stats> result = ScanAll(people, rule);
         double build = Elapsed(start);
         if (result != expected) throw std::logic_error("Ошибка контрольного подсчёта");
         double lookup = TimeQueries(nullptr);
@@ -127,14 +127,15 @@ void WriteHeader(std::ostream& csv) {
 
 // Восстанавливаем шаг и исключённый конец для прежнего формата CSV.
 void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::string& algorithm, Timing t) {
-    const Settings& cfg = exp.settings;
-    csv << exp.people.get_length() << ',' << cfg.Size() << ','
-        << (cfg.ByAge() ? "age" : "height") << ',' << cfg.First(0) << ',' << cfg.Last() << ',';
-    if (cfg.IsUniform()) csv << cfg.Step();
+    const auto& bounds = exp.rule.Bounds();
+    const int last = exp.rule.Group(bounds.Size() - 1).last;
+    csv << exp.people.get_length() << ',' << bounds.Size() << ','
+        << (ByAge(exp.rule) ? "age" : "height") << ',' << bounds.First(0) << ',' << last << ',';
+    if (bounds.IsUniform()) csv << bounds.Step();
     csv << ',';
-    for (int i = 0; !cfg.IsUniform() && i <= cfg.Size(); ++i) {
-        if (i > 0) csv << ' ';
-        csv << (i == cfg.Size() ? cfg.Last() + 1 : cfg.First(i));
+    if (!bounds.IsUniform()) {
+        for (int i = 0; i < bounds.Size(); ++i) csv << bounds.First(i) << ' ';
+        csv << last + 1;
     }
     csv << ",input," << seed << ',' << run << ',' << (run % 2 ? "AVL" : "Hash") << ',' << algorithm
         << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
@@ -161,7 +162,7 @@ Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};
-    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.settings.Size()
+    std::cout << std::fixed << std::setprecision(3) << "N = " << result.size << ", групп " << exp.rule.InitialCount()
               << ", медианы " << repeats << " повторов (мкс). Построение / " << exp.queries.get_size()
               << " запросов\n  AVL  " << result.avl.buildUs << " / " << result.avl.lookupUs
               << "\n  Hash " << result.hash.buildUs << " / " << result.hash.lookupUs << '\n';
@@ -181,11 +182,11 @@ void WriteBenchmarkRow(std::ostream& csv, int n, const std::string& order,
 
 // Для одного порядка данных запускаем оба словаря и перебор с общими запросами.
 void MeasureOrder(std::ostream& csv, const DynamicArray<Participant>& data, const std::string& order) {
-    const Settings settings{0, 119, 5};
+    const auto rule = UniformRule(0, 119, 5);
     int n = data.get_size();
     std::cout << order << '\n';
     People copy(data.begin(), n);
-    Experiment experiment(copy, settings, benchmarkQueries);
+    Experiment experiment(copy, rule, benchmarkQueries);
     Sample pair = Compare(experiment, benchmarkRepeats, nullptr);
     Measurements linear;
     for (int i = 0; i < benchmarkRepeats; ++i) linear.Add(experiment.Linear());
@@ -199,8 +200,8 @@ void MeasureOrder(std::ostream& csv, const DynamicArray<Participant>& data, cons
 } // namespace
 
 // На текущих данных трижды измеряем каждый словарь и сохраняем все шесть результатов.
-Sample CompareCurrent(const People& people, const Settings& settings, const std::string& csvPath) {
-    Experiment experiment(people, settings, queryCount);
+Sample CompareCurrent(const People& people, const NumericRule& rule, const std::string& csvPath) {
+    Experiment experiment(people, rule, queryCount);
     std::ofstream csv = Report(csvPath);
     WriteHeader(csv);
     Sample result = Compare(experiment, 3, &csv);
@@ -220,10 +221,10 @@ void RunSeries(const std::string& csvPath, const std::string& svgPath) {
     std::ofstream csv = Report(csvPath);
     WriteHeader(csv);
     DynamicArray<Sample> medians;
-    Settings settings{0, 100, 1};
+    auto rule = UniformRule(0, 100, 1);
     for (int n : {1000, 10000, 25000, 50000, 100000}) {
         People people = Generate(n, 0, 100, seed);
-        Experiment experiment(people, settings, queryCount);
+        Experiment experiment(people, rule, queryCount);
         medians.append(Compare(experiment, 5, &csv));
     }
     csv.close();

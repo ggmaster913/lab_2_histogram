@@ -30,10 +30,6 @@ public:
         throw std::invalid_argument("Неизвестный тип словаря");
     }
 
-    static NumericHistogram Numeric(DictionaryType type, const Settings& settings) {
-        return Create(type, NumericRule{settings});
-    }
-
     // FIXED Для диапазонов передаём конкретное правило в Create.
     static SurnameHistogram Surnames(DictionaryType type) {
         return Create(type, SurnameRule{BySurname});

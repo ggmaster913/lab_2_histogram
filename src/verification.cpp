@@ -1,10 +1,10 @@
 #include "verification.h"
 
-// Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings) {
+// Проверка независима от IndexOf и Merge. Для каждого интервала читаем весь список.
+Stats CountInGroup(const Sequence<Participant>& people, Interval group, const NumericRule& rule) {
     Stats result;
     for (int i = 0; i < people.get_length(); ++i) {
-        int value = settings.ValueOf(people.get(i));
+        int value = rule.ValueOf(people.get(i));
         if (value < group.first || value > group.last || (!group.closed && value == group.last)) continue;
         if (result.count == 0 || value < result.minimum) result.minimum = value;
         if (result.count == 0 || value > result.maximum) result.maximum = value;
@@ -15,10 +15,10 @@ Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Se
 }
 
 // Восстанавливаем один отрезок для каждого прохода по списку.
-DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
+DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const NumericRule& rule) {
     DynamicArray<Stats> result;
-    for (int i = 0; i < settings.Size(); ++i) {
-        result.append(CountInGroup(people, settings.Group(i), settings));
+    for (int i = 0; i < rule.InitialCount(); ++i) {
+        result.append(CountInGroup(people, rule.Group(i), rule));
     }
     return result;
 }

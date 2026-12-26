@@ -168,7 +168,7 @@ public:
 class Window : public QWidget {
     People people;
     // Окно сохраняет рассчитанную гистограмму между событиями.
-    NumericHistogram current = HistogramFactory::Numeric(DictionaryType::Hash, {18, 28, 3});
+    NumericHistogram current = HistogramFactory::Create(DictionaryType::Hash, UniformRule(18, 28, 3));
     QComboBox *metric = new QComboBox, *method = new QComboBox, *mode = new QComboBox;
     QSpinBox *low = number(0,120,18), *high = number(0,120,28), *widthBox = number(1,121,3);
     QLineEdit* bounds = new QLineEdit("18 21 27 28");
@@ -185,10 +185,10 @@ class Window : public QWidget {
     }
 
     // Создаём разбиение из значений полей формы.
-    Settings settings() const {
+    NumericRule ReadNumericRule() const {
         const bool byAge = ageSelected();
         if (mode->currentIndex() == 0)
-            return {low->value(), high->value(), widthBox->value(), byAge};
+            return UniformRule(low->value(), high->value(), widthBox->value(), byAge);
         DynamicArray<int> values;
         for (const QString& token : bounds->text().simplified().split(' ', Qt::SkipEmptyParts)) {
             bool ok;
@@ -196,7 +196,7 @@ class Window : public QWidget {
             if (!ok) throw std::invalid_argument("Введите целые границы через пробел");
             values.append(value);
         }
-        return CustomSettings(values, includeLast->isChecked(), byAge);
+        return CustomRule(values, includeLast->isChecked(), byAge);
     }
 
     // FIXED Оба режима окна одинаково трактуют выбор словаря.
@@ -207,9 +207,9 @@ class Window : public QWidget {
     // Окно получает статистику и пропуски от объекта гистограммы.
     bool refresh() {
         try {
-            Settings cfg = settings();
+            const auto cfg = ReadNumericRule();
             const auto storage = SelectedStorage();
-            current.Configure(HistogramFactory::Numeric(storage, cfg));
+            current.Configure(HistogramFactory::Create(storage, cfg));
             current.BuildHistogram(people);
             Verify(current, ScanAll(people, cfg), people.get_length());
             int skipped = current.Skipped();
@@ -282,7 +282,7 @@ class Window : public QWidget {
         plot->update();
     }
 
-    // Убрали пример коллизии для старого хеша.
+    // Семь участников, один возраст вне диапазона.
     void demo() {
         const Participant data[] = {{18,165},{20,172},{20,180},{21,170},{26,190},{27,177},{31,182}};
         people = People(data, 7);
@@ -415,7 +415,7 @@ class Window : public QWidget {
             QTemporaryDir temp;
             if (!temp.isValid()) throw std::runtime_error("Не удалось создать временную папку");
             QString path = temp.filePath("results.csv");
-            Sample sample = CompareCurrent(people, settings(), path.toStdString());
+            Sample sample = CompareCurrent(people, ReadNumericRule(), path.toStdString());
             QMessageBox box(this);
             box.setWindowTitle("Сравнение словарей");
             box.setText("Медианы трёх запусков, мкс");

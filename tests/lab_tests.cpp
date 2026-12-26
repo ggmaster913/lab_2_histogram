@@ -8,9 +8,9 @@
 #include <type_traits>
 
 // FIXED Только в тестах собираем все интервалы для сравнения с ожидаемым массивом.
-static DynamicArray<Interval> MakeGroups(const Settings& settings) {
+static DynamicArray<Interval> MakeGroups(const NumericRule& settings) {
     DynamicArray<Interval> result;
-    for (int i = 0; i < settings.Size(); ++i) result.append(settings.Group(i));
+    for (int i = 0; i < settings.InitialCount(); ++i) result.append(settings.Group(i));
     return result;
 }
 
@@ -21,7 +21,7 @@ People Ages(std::initializer_list<int> ages) {
     return people;
 }
 
-// Перевели тестовые словари на целые ключи.
+// Два словаря с одинаковыми типами ключа и значения.
 using Tree = AvlDictionary<int, int>;
 using Table = HashDictionary<int, int>;
 
@@ -41,23 +41,23 @@ static_assert(!FactoryAccepts<AvlDictionary<int, Stats>*>);
 static_assert(!FactoryAccepts<int>);
 
 TEST(Factory, RejectUnknownDictionary) {
-    EXPECT_THROW(HistogramFactory::Numeric(static_cast<DictionaryType>(99), {18, 24, 3}),
+    EXPECT_THROW(HistogramFactory::Create(static_cast<DictionaryType>(99), UniformRule(18, 24, 3)),
                  std::invalid_argument);
 }
 
 TEST(Groups, StepOnlyForUniformPartition) {
-    Settings regular{18, 27, 3};
-    Settings single{18, 18, 3};
-    auto custom = CustomSettings({18, 21, 28}, false);
-    EXPECT_EQ(regular.Step(), 3);
-    EXPECT_EQ(single.Step(), 1);
-    EXPECT_THROW(custom.Step(), std::logic_error);
-    EXPECT_EQ(custom.GroupNumber(27), 1);
-    EXPECT_EQ(custom.GroupNumber(28), -1);
+    auto regular = UniformRule(18, 27, 3);
+    auto single = UniformRule(18, 18, 3);
+    auto custom = CustomRule({18, 21, 28}, false);
+    EXPECT_EQ(regular.Bounds().Step(), 3);
+    EXPECT_EQ(single.Bounds().Step(), 1);
+    EXPECT_THROW(custom.Bounds().Step(), std::logic_error);
+    EXPECT_EQ(custom.Bounds().IndexOf(27), 1);
+    EXPECT_EQ(custom.Bounds().IndexOf(28), -1);
 }
 
 TEST(Groups, ControlScanRespectsOpenEnd) {
-    Settings settings{18, 24, 3};
+    auto settings = UniformRule(18, 24, 3);
     auto people = Ages({18, 20, 21});
     EXPECT_EQ(CountInGroup(people, {18, 21, false}, settings).count, 2);
     EXPECT_EQ(CountInGroup(people, {18, 21, true}, settings).count, 3);
@@ -65,18 +65,18 @@ TEST(Groups, ControlScanRespectsOpenEnd) {
 
 // Проверяем одноточечную последнюю группу и выход за границы.
 TEST(Groups, StartsAndInclusiveEnd) {
-    Settings regular{18, 27, 3};
-    Settings custom = CustomSettings({18, 21, 24, 27, 28}, false);
-    for (const Settings& s : {regular, custom}) {
-        ASSERT_EQ(s.Size(), 4);
-        EXPECT_EQ(s.Last(), 27);
+    auto regular = UniformRule(18, 27, 3);
+    NumericRule custom = CustomRule({18, 21, 24, 27, 28}, false);
+    for (const NumericRule& s : {regular, custom}) {
+        ASSERT_EQ(s.InitialCount(), 4);
+        EXPECT_EQ(s.Group(s.InitialCount() - 1).last, 27);
         EXPECT_EQ(s.Group(3), (Interval{27, 27}));
-        EXPECT_EQ(s.GroupNumber(17), -1);
-        EXPECT_EQ(s.GroupNumber(18), 0);
-        EXPECT_EQ(s.GroupNumber(20), 0);
-        EXPECT_EQ(s.GroupNumber(21), 1);
-        EXPECT_EQ(s.GroupNumber(27), 3);
-        EXPECT_EQ(s.GroupNumber(28), -1);
+        EXPECT_EQ(s.Bounds().IndexOf(17), -1);
+        EXPECT_EQ(s.Bounds().IndexOf(18), 0);
+        EXPECT_EQ(s.Bounds().IndexOf(20), 0);
+        EXPECT_EQ(s.Bounds().IndexOf(21), 1);
+        EXPECT_EQ(s.Bounds().IndexOf(27), 3);
+        EXPECT_EQ(s.Bounds().IndexOf(28), -1);
         EXPECT_THROW(s.Group(4), std::out_of_range);
     }
 }
@@ -84,11 +84,11 @@ TEST(Groups, StartsAndInclusiveEnd) {
 // Проверяем перестроение при смене конца с теми же началами.
 TEST(Groups, SameStartsDifferentEnds) {
     People people = Ages({18, 21, 24, 25});
-    auto groups = HistogramFactory::Numeric(DictionaryType::Hash, {18, 24, 5});
+    auto groups = HistogramFactory::Create(DictionaryType::Hash, UniformRule(18, 24, 5));
     groups.BuildHistogram(people);
     EXPECT_EQ(groups.Skipped(), 1);
     EXPECT_EQ(groups.GetStats(23).count, 1);
-    groups.Configure(HistogramFactory::Numeric(DictionaryType::Hash, {18, 25, 5}));
+    groups.Configure(HistogramFactory::Create(DictionaryType::Hash, UniformRule(18, 25, 5)));
     groups.BuildHistogram(people);
     EXPECT_EQ(groups.Skipped(), 0);
     EXPECT_EQ(groups.GetStats(23).count, 2);
@@ -98,25 +98,25 @@ TEST(Groups, SameStartsDifferentEnds) {
 // Проверяем полученные отрезки с укороченной последней группой.
 TEST(Groups, IncludesBothEndsAndShortensLastGroup) {
     const DynamicArray<Interval> expected{{18, 20}, {21, 23}, {24, 26}, {27, 28}};
-    EXPECT_EQ(MakeGroups({18, 28, 3}), expected);
-    EXPECT_EQ(MakeGroups({0, 120, 121}), (DynamicArray<Interval>{{0, 120}}));
-    EXPECT_EQ(MakeGroups({20, 20, 5}), (DynamicArray<Interval>{{20, 20}}));
+    EXPECT_EQ(MakeGroups(UniformRule(18, 28, 3)), expected);
+    EXPECT_EQ(MakeGroups(UniformRule(0, 120, 121)), (DynamicArray<Interval>{{0, 120}}));
+    EXPECT_EQ(MakeGroups(UniformRule(20, 20, 5)), (DynamicArray<Interval>{{20, 20}}));
 }
 
 // Проверяем отклонение неверных параметров конструктором.
 TEST(Groups, RejectsInvalidSettings) {
-    EXPECT_THROW(Settings(20, 18, 1), std::invalid_argument);
-    EXPECT_THROW(Settings(18, 30, 0), std::invalid_argument);
-    EXPECT_THROW(Settings(18, 30, -1), std::invalid_argument);
-    EXPECT_THROW(Settings(-1, 30, 1), std::invalid_argument);
-    EXPECT_THROW(Settings(0, 121, 1), std::invalid_argument);
+    EXPECT_THROW(UniformRule(20, 18, 1), std::invalid_argument);
+    EXPECT_THROW(UniformRule(18, 30, 0), std::invalid_argument);
+    EXPECT_THROW(UniformRule(18, 30, -1), std::invalid_argument);
+    EXPECT_THROW(UniformRule(-1, 30, 1), std::invalid_argument);
+    EXPECT_THROW(UniformRule(0, 121, 1), std::invalid_argument);
 }
 
 // Проверяем частоты по началам 18, 21, 24 и 27.
 void CheckDemo(DictionaryType method) {
     People ages = Ages({18, 20, 20, 21, 26, 27, 31});
 
-    auto counts = HistogramFactory::Numeric(method, {18, 28, 3});
+    auto counts = HistogramFactory::Create(method, UniformRule(18, 28, 3));
     counts.BuildHistogram(ages);
     EXPECT_EQ(counts.Skipped(), 1);
     EXPECT_EQ(counts.GetCount(), 4);
@@ -135,7 +135,7 @@ TEST(HistogramTest, DemoThroughAbstractDictionary) {
 // Проверяем очистку старых начал при перестроении.
 TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
     People empty;
-    auto table = HistogramFactory::Numeric(DictionaryType::Hash, {10, 14, 3});
+    auto table = HistogramFactory::Create(DictionaryType::Hash, UniformRule(10, 14, 3));
     table.BuildHistogram(empty);
     EXPECT_EQ(table.Skipped(), 0);
     EXPECT_EQ(table.GetCount(), 2);
@@ -147,7 +147,7 @@ TEST(HistogramTest, EmptyDataAndRepeatedBuild) {
 // Проверяем пропуски и пустую группу по её началу.
 TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
     People ages = Ages({17, 18, 20, 24, 25});
-    auto tree = HistogramFactory::Numeric(DictionaryType::Avl, {18, 24, 3});
+    auto tree = HistogramFactory::Create(DictionaryType::Avl, UniformRule(18, 24, 3));
     tree.BuildHistogram(ages);
     EXPECT_EQ(tree.Skipped(), 2);
     EXPECT_EQ(tree.GetStats(18).count, 2);
@@ -158,7 +158,7 @@ TEST(HistogramTest, BothOutsideEdgesAndEmptyMiddleGroup) {
 // Читаем одноточечные группы по целому ключу.
 TEST(HistogramTest, UnitWidthAndIdenticalAges) {
     const People ages = Generate(30, 20, 20, 42);
-    auto table = HistogramFactory::Numeric(DictionaryType::Hash, {19, 21, 1});
+    auto table = HistogramFactory::Create(DictionaryType::Hash, UniformRule(19, 21, 1));
     table.BuildHistogram(ages);
     EXPECT_EQ(table.Skipped(), 0);
     EXPECT_EQ(table.GetStats(19).count, 0);
@@ -170,15 +170,15 @@ TEST(HistogramTest, UnitWidthAndIdenticalAges) {
 TEST(HistogramTest, CountsAgreeWithIndependentScan) {
     const People ages = Generate(1500, 0, 120, 42);
     for (int width : {1, 3, 5, 12, 121}) {
-        Settings settings{7, 105, width};
-        auto tree = HistogramFactory::Numeric(DictionaryType::Avl, settings);
+        auto settings = UniformRule(7, 105, width);
+        auto tree = HistogramFactory::Create(DictionaryType::Avl, settings);
         tree.BuildHistogram(ages);
         int skipped = tree.Skipped();
-        auto table = HistogramFactory::Numeric(DictionaryType::Hash, settings);
+        auto table = HistogramFactory::Create(DictionaryType::Hash, settings);
         table.BuildHistogram(ages);
         ASSERT_EQ(table.Skipped(), skipped);
         int total = 0;
-        for (int i = 0; i < settings.Size(); ++i) {
+        for (int i = 0; i < settings.InitialCount(); ++i) {
             Interval group = settings.Group(i);
             int expected = CountInGroup(ages, group, settings).count;
             EXPECT_EQ(tree.GetStats(group.first).count, expected);
@@ -277,37 +277,37 @@ TEST(Hash, GrowthAndShrinkKeepAllRemainingEntries) {
 
 // Сравниваем отрезки при включённом и исключённом конце.
 TEST(Groups, CustomBoundariesIncludeOrExcludeTheEnd) {
-    Settings inclusive = CustomSettings({18, 21, 27, 28}, true);
-    Settings exclusive = CustomSettings({18, 21, 27, 28}, false);
+    NumericRule inclusive = CustomRule({18, 21, 27, 28}, true);
+    NumericRule exclusive = CustomRule({18, 21, 27, 28}, false);
     EXPECT_EQ(MakeGroups(inclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 28}}));
     EXPECT_EQ(MakeGroups(exclusive), (DynamicArray<Interval>{{18, 20}, {21, 26}, {27, 27}}));
-    EXPECT_EQ(MakeGroups(CustomSettings({0, 121}, false)), (DynamicArray<Interval>{{0, 120}}));
+    EXPECT_EQ(MakeGroups(CustomRule({0, 121}, false)), (DynamicArray<Interval>{{0, 120}}));
 }
 
 // Отклоняем неполные, повторяющиеся, убывающие и выходящие за пределы границы.
 TEST(Groups, RejectsInvalidCustomBoundaries) {
-    EXPECT_THROW(CustomSettings({}, false), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({18}, true), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({18, 18}, true), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({18, 25, 23}, true), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({-1, 23}, false), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({18, 121}, true), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({18, 122}, false), std::invalid_argument);
+    EXPECT_THROW(CustomRule({}, false), std::invalid_argument);
+    EXPECT_THROW(CustomRule({18}, true), std::invalid_argument);
+    EXPECT_THROW(CustomRule({18, 18}, true), std::invalid_argument);
+    EXPECT_THROW(CustomRule({18, 25, 23}, true), std::invalid_argument);
+    EXPECT_THROW(CustomRule({-1, 23}, false), std::invalid_argument);
+    EXPECT_THROW(CustomRule({18, 121}, true), std::invalid_argument);
+    EXPECT_THROW(CustomRule({18, 122}, false), std::invalid_argument);
 }
 
 // Проверяем разные ширины по левым границам.
 TEST(HistogramTest, UnequalGroupsMatchIndependentScanOnBothDictionaries) {
     People ages = Ages({17, 18, 20, 20, 21, 26, 27, 28, 31});
     for (bool includeLast : {true, false}) {
-        Settings settings = CustomSettings({18, 21, 22, 24, 27, 28}, includeLast);
+        NumericRule settings = CustomRule({18, 21, 22, 24, 27, 28}, includeLast);
         int skipped = includeLast ? 2 : 3;
-        auto tree = HistogramFactory::Numeric(DictionaryType::Avl, settings);
+        auto tree = HistogramFactory::Create(DictionaryType::Avl, settings);
         tree.BuildHistogram(ages);
         ASSERT_EQ(tree.Skipped(), skipped);
-        auto table = HistogramFactory::Numeric(DictionaryType::Hash, settings);
+        auto table = HistogramFactory::Create(DictionaryType::Hash, settings);
         table.BuildHistogram(ages);
         ASSERT_EQ(table.Skipped(), skipped);
-        for (int i = 0; i < settings.Size(); ++i) {
+        for (int i = 0; i < settings.InitialCount(); ++i) {
             Interval group = settings.Group(i);
             int expected = CountInGroup(ages, group, settings).count;
             EXPECT_EQ(tree.GetStats(group.first).count, expected);
@@ -387,21 +387,21 @@ TEST(Histogram, AgeHeightAndOutside) {
     const bool byAge = false; // Для проверки группировки по росту.
     const Participant input[] = {{18, 150}, {20, 175}, {20, 160}, {31, 180}};
     People people(input, 4);
-    auto table = HistogramFactory::Numeric(DictionaryType::Hash, {18, 28, 3});
+    auto table = HistogramFactory::Create(DictionaryType::Hash, UniformRule(18, 28, 3));
     table.BuildHistogram(people);
     EXPECT_EQ(table.Skipped(), 1);
     EXPECT_EQ(table.GetStats(18), (Stats{3, 58, 18, 20}));
     EXPECT_EQ(table.GetStats(21), Stats{});
-    Settings settings = CustomSettings({150, 160, 180}, true, byAge);
-    table.Configure(HistogramFactory::Numeric(DictionaryType::Hash, settings));
+    NumericRule settings = CustomRule({150, 160, 180}, true, byAge);
+    table.Configure(HistogramFactory::Create(DictionaryType::Hash, settings));
     table.BuildHistogram(people);
     EXPECT_EQ(table.Skipped(), 0);
     EXPECT_EQ(table.GetStats(150), (Stats{1, 150, 150, 150}));
     EXPECT_EQ(table.GetStats(160), (Stats{3, 515, 160, 180}));
     EXPECT_THROW(table.GetStats(18), std::out_of_range);
-    EXPECT_EQ(MakeGroups(CustomSettings({300,301}, false, byAge)), (DynamicArray<Interval>{{300,300}}));
-    EXPECT_THROW(CustomSettings({0,50}, true, byAge), std::invalid_argument);
-    EXPECT_THROW(CustomSettings({50,301}, true, byAge), std::invalid_argument);
+    EXPECT_EQ(MakeGroups(CustomRule({300,301}, false, byAge)), (DynamicArray<Interval>{{300,300}}));
+    EXPECT_THROW(CustomRule({0,50}, true, byAge), std::invalid_argument);
+    EXPECT_THROW(CustomRule({50,301}, true, byAge), std::invalid_argument);
 }
 
 // Сверяем объект с результатами перебора для разных разбиений.
@@ -409,12 +409,12 @@ TEST(Histogram, RandomAgainstScan) {
     const bool byAge = false; // Для проверки группировки по росту.
     for (unsigned seed = 0; seed < 14; ++seed) {
         People people = Generate(300, 0, 120, seed);
-        const Settings configs[] = {{0,120,1}, {10,90,7}, {145,205,8,byAge},
-                  CustomSettings({120,150,157,198,212}, false, byAge), CustomSettings({0,1,5,40,55,120}, true)};
-        for (const Settings& settings : configs) {
+        const NumericRule configs[] = {UniformRule(0,120,1), UniformRule(10,90,7), UniformRule(145,205,8,byAge),
+                  CustomRule({120,150,157,198,212}, false, byAge), CustomRule({0,1,5,40,55,120}, true)};
+        for (const NumericRule& settings : configs) {
             DynamicArray<Stats> expected = ScanAll(people, settings);
             for (auto method : {DictionaryType::Avl, DictionaryType::Hash}) {
-                auto result = HistogramFactory::Numeric(method, settings);
+                auto result = HistogramFactory::Create(method, settings);
                 result.BuildHistogram(people);
                 EXPECT_NO_THROW(Verify(result, expected, people.get_length()));
             }
@@ -425,8 +425,8 @@ TEST(Histogram, RandomAgainstScan) {
 // Проверяем обнаружение ошибок без доступа на запись к результату.
 TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
     People people = Ages({18,20,25});
-    Settings settings{18,20,3};
-    auto tree = HistogramFactory::Numeric(DictionaryType::Avl, settings);
+    auto settings = UniformRule(18,20,3);
+    auto tree = HistogramFactory::Create(DictionaryType::Avl, settings);
     tree.BuildHistogram(people);
     DynamicArray<Stats> expected = ScanAll(people, settings);
     EXPECT_THROW(Verify(tree, expected, 2), std::logic_error);
@@ -439,7 +439,7 @@ TEST(Histogram, VerifyRejectsIncorrectStatsOrSkipped) {
 // Проверяем срок жизни результата и сброс пропусков при повторном построении.
 TEST(Histogram, OwnsResultsAndResets) {
     for (auto method : {DictionaryType::Avl, DictionaryType::Hash}) {
-        auto h = HistogramFactory::Numeric(method, {18,28,3});
+        auto h = HistogramFactory::Create(method, UniformRule(18,28,3));
         h.BuildHistogram(Ages({18,20,31}));
         EXPECT_EQ(h.GetStats(18).count, 2);
         EXPECT_EQ(h.Skipped(), 1);
@@ -612,16 +612,16 @@ TEST(Containers, CopyOfTableOwnsIndependentChains) {
 
 // Передаём хеш-таблицу с произвольной вместимостью через IDictionary.
 TEST(Histogram, InjectedDictionaryAndBucket) {
-    Settings config{18, 28, 3};
+    auto config = UniformRule(18, 28, 3);
     auto* table = new HashDictionary<int, Stats>(IntervalHash, 13);
-    NumericHistogram h(table, NumericRule{config});
+    NumericHistogram h(table, config);
     h.BuildHistogram(Ages({18, 18}));
     EXPECT_EQ(h.GetStats(18).count, 2);
     static_assert(std::is_same_v<decltype(h.GetGroups()), const IDictionary<int, Stats>&>);
     EXPECT_EQ(&h.GetGroups(), table);
     EXPECT_EQ(h.GetGroups().GetCapacity(), 13);
     EXPECT_EQ(table->GetBucket(18), 6);
-    EXPECT_THROW(NumericHistogram(nullptr, NumericRule{config}), std::invalid_argument);
+    EXPECT_THROW(NumericHistogram(nullptr, config), std::invalid_argument);
 }
 
 
@@ -630,8 +630,8 @@ TEST(Histogram, BoardExample) {
     People ages = Ages({0, 9, 10, 29, 30, 79, 80});
     for (auto storage : {DictionaryType::Avl, DictionaryType::Hash}) {
         for (bool includeLast : {false, true}) {
-            Settings settings = CustomSettings({0, 10, 30, 80}, includeLast);
-            auto h = HistogramFactory::Numeric(storage, settings);
+            NumericRule settings = CustomRule({0, 10, 30, 80}, includeLast);
+            auto h = HistogramFactory::Create(storage, settings);
             h.BuildHistogram(ages);
             ASSERT_EQ(h.GetCount(), 3);
             EXPECT_EQ(h.GetStats(0).count, 2);
@@ -662,10 +662,10 @@ TEST(Histogram, SurnameReuse) {
 
 // Через общий интерфейс передаём дерево и проверяем его после пересчёта.
 TEST(Histogram, InjectedAvlStaysBalanced) {
-    Settings config{0, 120, 1};
+    auto config = UniformRule(0, 120, 1);
     AvlDictionary<int, Stats>* tree = new AvlDictionary<int, Stats>();
     // FIXED Проверяем именно переданное дерево, которым владеет гистограмма.
-    NumericHistogram histogram(tree, NumericRule{config});
+    NumericHistogram histogram(tree, config);
     ASSERT_EQ(&histogram.GetGroups(), tree);
     for (unsigned seed = 0; seed < 10; ++seed) {
         histogram.BuildHistogram(Generate(300, 0, 120, seed));
@@ -687,12 +687,12 @@ TEST(Histogram, DictionaryLifetime) {
         ~TrackedTree() override { ++destroyed; }
     };
     int destroyed = 0;
-    Settings config{18, 28, 3};
+    auto config = UniformRule(18, 28, 3);
     {
-        NumericHistogram h(new TrackedTree(destroyed), NumericRule{config});
+        NumericHistogram h(new TrackedTree(destroyed), config);
         h.BuildHistogram(Ages({18, 19, 50}));
         EXPECT_EQ(destroyed, 0);
-        h.Configure(HistogramFactory::Numeric(DictionaryType::Hash, config));
+        h.Configure(HistogramFactory::Create(DictionaryType::Hash, config));
         EXPECT_EQ(destroyed, 1);
         EXPECT_EQ(h.GetCount(), 0);
         EXPECT_EQ(h.Skipped(), 0);
@@ -701,13 +701,13 @@ TEST(Histogram, DictionaryLifetime) {
     }
     EXPECT_EQ(destroyed, 1);
     {
-        NumericHistogram h(new TrackedTree(destroyed), NumericRule{config});
+        NumericHistogram h(new TrackedTree(destroyed), config);
         h.BuildHistogram(Ages({20}));
     }
     EXPECT_EQ(destroyed, 2);
     // FIXED Если копирование правила прервалось, освобождаем переданный словарь.
     struct FailingRule : NumericRule {
-        using NumericRule::NumericRule;
+        explicit FailingRule(const NumericRule& rule) : NumericRule(rule) {}
         NumericRule* Clone() const override { throw std::runtime_error("Ошибка копирования"); }
     };
     FailingRule broken{config};
@@ -802,7 +802,7 @@ TEST(Rules, EnumerableWithoutIndex) {
             return people.get_enumerator();
         }
     };
-    auto h = HistogramFactory::Numeric(DictionaryType::Avl, {18, 28, 3});
+    auto h = HistogramFactory::Create(DictionaryType::Avl, UniformRule(18, 28, 3));
     h.BuildHistogram(Source{});
     EXPECT_EQ(h.GetStats(18).count, 2);
     EXPECT_EQ(h.Skipped(), 1);
@@ -821,7 +821,7 @@ TEST(Rules, FullStringRanges) {
         const IRule<std::string, std::string, Frequency>& base = rule;
         auto h = HistogramFactory::Create(storage, base);
         h.BuildHistogram(input);
-        EXPECT_EQ(rule.IndexOf("Ивлев"), 1);
+        EXPECT_EQ(rule.Bounds().IndexOf("Ивлев"), 1);
         EXPECT_EQ(h.GetGroup(1), "Ивлев");
         EXPECT_EQ(h.GetStats("Иванов").count, 2);
         EXPECT_EQ(h.GetStats("Котов").count, 0);
@@ -874,11 +874,11 @@ TEST(Groups, SharedPartitionForNumbersAndStrings) {
     for (bool closed : {true, false}) {
         Partition<int> numbers({10, 20, 40}, closed);
         Partition<std::string> strings({"10", "20", "40"}, closed);
-        Settings settings({10, 20, 40}, closed, true);
+        auto settings = CustomRule({10, 20, 40}, closed);
         for (int x : {9, 10, 19, 20, 21, 39, 40, 41}) {
             const std::string key = x == 9 ? "09" : std::to_string(x);
             EXPECT_EQ(strings.IndexOf(key), numbers.IndexOf(x));
-            EXPECT_EQ(settings.GroupNumber(x), numbers.IndexOf(x));
+            EXPECT_EQ(settings.Bounds().IndexOf(x), numbers.IndexOf(x));
         }
         EXPECT_FALSE(strings.Group(0).closed);
         EXPECT_EQ(strings.Group(1).closed, closed);
@@ -988,7 +988,7 @@ TEST(Comparator, RussianLettersInExactAndRangeModes) {
 // FIXED Временные настройки и исходные участники уже уничтожены к моменту чтения.
 TEST(Histogram, StandaloneNumericIntervals) {
     for (auto storage : {DictionaryType::Avl, DictionaryType::Hash}) {
-        auto h = HistogramFactory::Numeric(storage, CustomSettings({18, 21, 27, 28}, false));
+        auto h = HistogramFactory::Create(storage, CustomRule({18, 21, 27, 28}, false));
         EXPECT_THROW(h.GetInterval(0), std::out_of_range);
         h.BuildHistogram(Ages({18, 20, 27, 28}));
         EXPECT_EQ(h.MeasureName(), "Возраст, лет");
@@ -1005,7 +1005,7 @@ TEST(Histogram, StandaloneNumericIntervals) {
         EXPECT_THROW(h.GetStats(Interval{19, 20}), std::out_of_range);
         EXPECT_THROW(h.GetInterval(-1), std::out_of_range);
         EXPECT_THROW(h.GetInterval(3), std::out_of_range);
-        h.Configure(HistogramFactory::Numeric(storage, {18, 28, 3}));
+        h.Configure(HistogramFactory::Create(storage, UniformRule(18, 28, 3)));
         EXPECT_EQ(h.Total(), 0);
         h.BuildHistogram(Ages({27}));
         EXPECT_THROW(h.GetStats(old), std::out_of_range);
@@ -1037,5 +1037,109 @@ TEST(Histogram, StandaloneStringIntervalsAndCategories) {
         EXPECT_FALSE(h.HasIntervals());
         EXPECT_EQ(h.GetInterval(0), (Span{"Антонов","Антонов",true}));
         EXPECT_EQ(h.GetStats(h.GetInterval(0)).count, 1);
+    }
+}
+
+// FIXED Граница принадлежит следующей группе, кроме конца всего диапазона.
+TEST(Partition, FractionalStepsAndEndpoints) {
+    for (bool closed : {false, true}) {
+        Partition<double> grid(-0.5, 0.5, 0.25, closed);
+        Partition<double> manual({-0.5, -0.25, 0., 0.25, 0.5}, closed);
+        ASSERT_EQ(grid.Size(), 4);
+        EXPECT_DOUBLE_EQ(grid.Step(), 0.25);
+        EXPECT_EQ(grid.IndexOf(0.5), closed ? 3 : -1);
+        for (int n = -55; n <= 55; ++n)
+            EXPECT_EQ(grid.IndexOf(n / 100.), manual.IndexOf(n / 100.));
+        EXPECT_EQ(grid.IndexOf(std::nextafter(0.25, 0.)), 2);
+        EXPECT_EQ(grid.IndexOf(0.25), 3);
+    }
+}
+
+TEST(Partition, FractionalRoundingAndInvalidValues) {
+    Partition<double> grid(1e9, 1e9 + 1e-4, 1.5e-7);
+    for (int i = 1; i < grid.Size(); ++i) {
+        EXPECT_EQ(grid.IndexOf(grid.First(i)), i);
+        EXPECT_EQ(grid.IndexOf(std::nextafter(grid.First(i), 0.)), i - 1);
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(grid.IndexOf(nan), -1);
+    EXPECT_THROW(Partition<double>(0., 2., nan), std::invalid_argument);
+    EXPECT_THROW(Partition<double>({0., nan}, true), std::invalid_argument);
+    EXPECT_THROW(Partition<double>(1., 2., 1e-25), std::invalid_argument);
+}
+
+TEST(Partition, SingleAndOpenIntegerIntervals) {
+    Partition<int> one(2, 4, 8, false);
+    EXPECT_EQ(one.Size(), 1);
+    EXPECT_EQ(one.IndexOf(3), 0);
+    EXPECT_EQ(one.IndexOf(4), -1);
+    EXPECT_THROW(Partition<int>(4, 4, 2, false), std::invalid_argument);
+    Partition<int> grid(0, 6, 2, false);
+    EXPECT_EQ(grid.Size(), 3);
+    EXPECT_EQ(grid.IndexOf(6), -1);
+    Partition<int, std::greater<int>> reverse(6, 0, -2);
+    EXPECT_EQ(reverse.IndexOf(3), 1);
+    EXPECT_EQ(reverse.IndexOf(0), 3);
+}
+
+TEST(Partition, LargeSignedRange) {
+    const int low = std::numeric_limits<int>::min(), high = std::numeric_limits<int>::max();
+    Partition<int> grid(low, high, high);
+    EXPECT_EQ(grid.IndexOf(low), 0);
+    EXPECT_EQ(grid.IndexOf(-1), 1);
+    EXPECT_EQ(grid.IndexOf(high), 2);
+}
+
+TEST(IntervalRule, FractionsEmptyGroupsAndScan) {
+    MutableArraySequence<double> samples;
+    for (double d : {-1., 0., 0.1, 0.5, 1.}) samples.append(d);
+    for (bool closed : {true, false}) {
+        RangeRule<double, double> rule(Partition<double>(0., 1., 0.25, closed),
+                                     [](const double& x) { return x; });
+        for (auto type : {DictionaryType::Avl, DictionaryType::Hash}) {
+            auto h = HistogramFactory::Create(type, rule);
+            h.BuildHistogram(samples);
+            VerifyRanges(h, samples, rule);
+            EXPECT_EQ(h.GetStats(0.25).count, 0);
+            EXPECT_EQ(h.GetStats(0.75).count, closed ? 1 : 0);
+            EXPECT_EQ(h.Skipped(), closed ? 1 : 2);
+        }
+    }
+}
+
+TEST(IntervalRule, SameRecordDifferentFeaturesAndStatistics) {
+    Partition<int> years(2020, 2029, 5);
+    IntervalRule<Book, int, Stats> stats(years, ByYear);
+    RangeRule<Book, int> counts(years, ByYear);
+    RangeRule<Book, int> byPages({50, 100, 200}, ByPages, false);
+    Observation<int, Stats> a;
+    Observation<int, Frequency> b;
+    Book book{2027, 120};
+    ASSERT_TRUE(stats.Map(book, a));
+    ASSERT_TRUE(counts.Map(book, b));
+    EXPECT_EQ(a.key, 2025);
+    EXPECT_EQ(a.key, b.key);
+    EXPECT_EQ(a.stats, (Stats{1, 2027, 2027, 2027}));
+    EXPECT_EQ(a.stats.count, b.stats.count);
+    ASSERT_TRUE(byPages.Map(book, b));
+    EXPECT_EQ(b.key, 100);
+    EXPECT_FALSE(stats.Map({2019, 120}, a));
+    EXPECT_FALSE(counts.Map({2019, 120}, b));
+}
+
+TEST(IntervalRule, CustomStatisticsWithStringKeys) {
+    struct Lengths {
+        std::size_t sum = 0;
+        static Lengths From(const std::string& value) { return {value.size()}; }
+        void Merge(const Lengths& other) { sum += other.sum; }
+    };
+    IntervalRule<std::string, std::string, Lengths> rule({"A", "B", "Z"}, BySurname);
+    Surnames input;
+    for (auto s : {"A", "Alice", "Bob"}) input.append(s);
+    for (auto type : {DictionaryType::Avl, DictionaryType::Hash}) {
+        auto h = HistogramFactory::Create(type, rule);
+        h.BuildHistogram(input);
+        EXPECT_EQ(h.GetStats("A").sum, 6u);
+        EXPECT_EQ(h.GetStats("B").sum, 3u);
     }
 }

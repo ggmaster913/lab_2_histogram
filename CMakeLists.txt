@@ -20,7 +20,7 @@ add_library(lab1_tree INTERFACE)
 target_include_directories(lab1_tree INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/lab1/include")
 target_compile_features(lab1_tree INTERFACE cxx_std_20)
 
-add_library(lab_core src/settings.cpp src/histogram.cpp src/verification.cpp src/benchmark.cpp src/chart.cpp)
+add_library(lab_core src/histogram.cpp src/verification.cpp src/benchmark.cpp src/chart.cpp)
 target_include_directories(lab_core PUBLIC include)
 target_link_libraries(lab_core PUBLIC lab1_tree)
 

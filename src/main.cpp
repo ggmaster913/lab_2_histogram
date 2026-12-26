@@ -55,16 +55,16 @@ People ReadGeneration() {
 }
 
 // Передаём шаг конструктору разбиения.
-Settings ReadSettings(bool byAge) {
+NumericRule ReadUniformRule(bool byAge) {
     Interval limits = Limits(byAge);
     int first = ReadNumber("Нижняя граница: ", limits.first, limits.last);
     int last = ReadNumber("Верхняя граница: ", first, limits.last);
     int width = ReadNumber("Шаг: ", 1, limits.last - limits.first + 1);
-    return {first, last, width, byAge};
+    return UniformRule(first, last, width, byAge);
 }
 
 // Читаем свои границы из одной строки и уточняем, включать ли последнюю точку.
-Settings ReadCustomSettings(bool byAge) {
+NumericRule ReadCustomRule(bool byAge) {
     while (true) {
         std::cout << "Введите границы через пробел, например "
                   << (byAge ? "18 21 27 28" : "140 160 185 210") << ".\n"
@@ -91,7 +91,7 @@ Settings ReadCustomSettings(bool byAge) {
         }
         bool includeLast = ReadNumber("Включить последнюю границу? 1 — да, 0 — нет: ", 0, 1);
         try {
-            return CustomSettings(bounds, includeLast, byAge);
+            return CustomRule(bounds, includeLast, byAge);
         } catch (const std::invalid_argument& error) {
             std::cout << error.what() << '\n';
         }
@@ -104,28 +104,28 @@ std::string Label(Interval group) {
 }
 
 // Вычисляем границы только при выводе группы.
-void ShowPeople(const People& people, const Settings& settings, bool explain) {
+void ShowPeople(const People& people, const NumericRule& rule, bool explain) {
     if (people.is_empty()) std::cout << "Список пуст.\n";
     for (int i = 0; i < people.get_length(); ++i) {
         if (i > 0 && i % 100 == 0 && !ReadNumber("Показать ещё? 1 — да, 0 — нет: ", 0, 1)) break;
         const Participant& person = people.get(i);
         std::cout << i + 1 << ". " << person.age << " лет, " << person.height << " см";
         if (explain) {
-            int value = settings.ValueOf(person);
-            int number = settings.GroupNumber(value);
+            int value = rule.ValueOf(person);
+            int number = rule.Bounds().IndexOf(value);
             std::cout << " | " << value << " → ";
             if (number < 0) std::cout << "вне диапазона";
-            else std::cout << "группа № " << number << " → " << Label(settings.Group(number));
+            else std::cout << "группа № " << number << " → " << Label(rule.Group(number));
         }
         std::cout << '\n';
     }
 }
 
 // Консоль строит объект и читает готовые частоты через публичные методы.
-void ShowHistogram(const People& people, const Settings& settings, DictionaryType storage) {
-    auto histogram = HistogramFactory::Numeric(storage, settings);
+void ShowHistogram(const People& people, const NumericRule& rule, DictionaryType storage) {
+    auto histogram = HistogramFactory::Create(storage, rule);
     histogram.BuildHistogram(people);
-    Verify(histogram, ScanAll(people, settings), people.get_length());
+    Verify(histogram, ScanAll(people, rule), people.get_length());
     int skipped = histogram.Skipped();
     int maximum = 0;
     for (int i = 0; i < histogram.GetCount(); ++i) maximum = std::max(maximum, histogram.GetStats(histogram.GetGroup(i)).count);
@@ -195,20 +195,15 @@ void ShowSurnames(bool ranges = false, bool custom = false) {
     else std::cout << "Разных фамилий: " << histogram.GetCount() << '\n';
 }
 
-// Передаём только выбор пользователя, словарём владеет гистограмма.
-void ChooseDictionary(const People& people, const Settings& settings) {
-    ShowHistogram(people, settings, ReadStorage());
-}
-
-// Получаем пределы и шаг через методы Settings.
 void Menu() {
     People people;
-    Settings settings{18, 28, 3};
+    auto rule = UniformRule(18, 28, 3);
     while (true) {
+        const auto& bounds = rule.Bounds();
         std::cout << "\nУчастников: " << people.get_length()
-                  << (settings.ByAge() ? " | Возраст, лет: " : " | Рост, см: ")
-                  << Label({settings.First(0), settings.Last()})
-                  << (settings.IsUniform() ? " | Шаг: " + std::to_string(settings.Step()) : " | Свои границы")
+                  << " | " << rule.MeasureName() << ": "
+                  << Label({bounds.First(0), rule.Group(bounds.Size() - 1).last})
+                  << (bounds.IsUniform() ? " | Шаг: " + std::to_string(bounds.Step()) : " | Свои границы")
                   << "\n 1. Демонстрация на AVL\n 2. Ввести участников вручную\n 3. Сгенерировать участников\n"
                      " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
                      " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
@@ -221,28 +216,28 @@ void Menu() {
                 case 1: {
                     const Participant demo[] = {{18,165}, {20,172}, {20,180}, {21,170}, {26,190}, {27,177}, {31,182}};
                     people = People(demo, 7);
-                    settings = {18, 28, 3};
-                    ShowPeople(people, settings, false);
-                    ShowHistogram(people, settings, DictionaryType::Avl);
+                    rule = UniformRule(18, 28, 3);
+                    ShowPeople(people, rule, false);
+                    ShowHistogram(people, rule, DictionaryType::Avl);
                     break;
                 }
                 case 2: people = Manual(); break;
                 case 3: people = ReadGeneration(); break;
-                case 4: ShowPeople(people, settings, false); break;
-                case 5: settings = ReadSettings(settings.ByAge()); break;
-                case 6: ChooseDictionary(people, settings); break;
+                case 4: ShowPeople(people, rule, false); break;
+                case 5: rule = ReadUniformRule(ByAge(rule)); break;
+                case 6: ShowHistogram(people, rule, ReadStorage()); break;
                 case 7: RunBenchmark("benchmark.csv"); break;
-                case 8: CompareCurrent(people, settings, "results.csv"); break;
-                case 9: ShowPeople(people, settings, true); break;
+                case 8: CompareCurrent(people, rule, "results.csv"); break;
+                case 9: ShowPeople(people, rule, true); break;
                 case 10: RunSeries("series.csv", "series.svg"); break;
                 case 11:
-                    settings = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
-                        ? Settings{18, 28, 3} : Settings{140, 210, 10, false};
+                    rule = ReadNumber("1 — возраст, 2 — рост: ", 1, 2) == 1
+                        ? UniformRule(18, 28, 3) : UniformRule(140, 210, 10, false);
                     break;
                 case 13: ShowSurnames(); break;
                 case 14: ShowSurnames(true); break;
                 case 15: ShowSurnames(true, true); break;
-                case 12: settings = ReadCustomSettings(settings.ByAge()); break;
+                case 12: rule = ReadCustomRule(ByAge(rule)); break;
             }
         } catch (const std::invalid_argument& error) {
             std::cerr << error.what() << '\n';
