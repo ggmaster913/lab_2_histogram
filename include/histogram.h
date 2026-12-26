@@ -1,36 +1,33 @@
 #pragma once
 
 #include "histogram_rules.h"
-#include "avl_dictionary.h"
-#include "hash_dictionary.h"
+#include "dictionary.h"
 
 #include <utility>
 
 // Один алгоритм построения. Rule определяет, что считать, IDictionary — где хранить.
-template<class T, class Rule>
+template<class T, class Key, class Value>
 class Histogram {
-    using Key = typename Rule::Key;
-    using Value = typename Rule::Value;
+    using Rule = IRule<T, Key, Value>;
     using Pair = Observation<Key, Value>;
 
-    Rule rule;
+    Rule* rule;
     DynamicArray<Key> categories;
     IDictionary<Key, Value>* groups;
     int skipped = 0;
+    int included = 0;
 
-    // Выбор реализации выполняем один раз при настройке.
-    static IDictionary<Key, Value>* MakeDictionary(bool useHash) {
-        if (useHash) return new HashDictionary<Key, Value>(Rule::Hash);
-        return new AvlDictionary<Key, Value>();
-    }
-
-    // Map. Правило возвращает false для записи вне диапазона.
-    DynamicArray<Pair> MapPeople(const Sequence<T>& data) const {
+    // FIXED Для Map достаточно последовательного чтения без get(i) и get_length().
+    DynamicArray<Pair> MapItems(const IEnumerable<T>& data) {
         DynamicArray<Pair> pairs;
-        pairs.reserve(data.get_length());
-        for (int i = 0; i < data.get_length(); ++i) {
+        struct Cursor {
+            IEnumerator<T>* it;
+            ~Cursor() { delete it; }
+        } cursor{data.get_enumerator()};
+        while (cursor.it->has_more_elements()) {
             Pair pair;
-            if (rule.Map(data.get(i), pair)) pairs.append(pair);
+            if (rule->Map(cursor.it->next(), pair)) pairs.append(pair);
+            else ++skipped;
         }
         return pairs;
     }
@@ -42,59 +39,61 @@ class Histogram {
             if (current) {
                 current->Merge(pair.stats);
             } else {
-                if (rule.InitialCount() != 0) throw std::logic_error("Ключ вне разбиения");
+                if (rule->InitialCount() != 0) throw std::logic_error("Ключ вне разбиения");
                 groups->Add(pair.key, pair.stats);
                 categories.append(pair.key);
             }
         }
-        if (categories.get_size() > 1) SortKeys(categories);
+        // FIXED Порядок вывода задаёт то же правило, которое использует словарь.
+        if (categories.get_size() > 1)
+            std::sort(categories.begin(), categories.end(), rule->Comparator());
     }
 
 public:
-    // Словарь создаётся после того, как скопированы настройки.
-    Histogram(bool useHash, const Rule& grouping)
-        : rule(grouping), groups(MakeDictionary(useHash)) {}
-
-    // Можно передать собственную реализацию. Владение переходит гистограмме.
+    // FIXED Принимаем словарь во владение даже при ошибке создания полей или копии правила.
     Histogram(IDictionary<Key, Value>* dictionary, const Rule& grouping)
-        try : rule(grouping), groups(dictionary) {
-            if (!groups) throw std::invalid_argument("Словарь не задан");
-            if (groups->GetCount()) groups->Clear();
-        } catch (...) {
-            delete dictionary;
-            throw;
-        }
-
-    // Гистограмма единолично владеет словарём.
-    Histogram(const Histogram&) = delete;
-    Histogram& operator=(const Histogram&) = delete;
-    ~Histogram() { delete groups; }
-
-    // Создаём замену до обмена. При выходе деструктор next удалит прежний словарь.
-    void Configure(bool useHash, const Rule& grouping) {
-        Histogram next(useHash, grouping);
-        std::swap(rule, next.rule);
-        std::swap(groups, next.groups);
-        categories.resize(0);
-        skipped = 0;
+        try : rule(nullptr), groups(dictionary) {
+        if (!groups) throw std::invalid_argument("Словарь не задан");
+        if (groups->GetCount()) groups->Clear();
+        rule = grouping.Clone();
+        if (!rule) throw std::invalid_argument("Правило не задано");
+    } catch (...) {
+        delete dictionary;
+        throw;
     }
 
-    // Повторный запуск сохраняет правило и очищает предыдущий результат.
+    Histogram(const Histogram&) = delete;
+    Histogram& operator=(const Histogram&) = delete;
+    ~Histogram() {
+        delete rule;
+        delete groups;
+    }
+
+    // FIXED Принимаем готовую гистограмму. Временный объект освободит прежние данные.
+    void Configure(Histogram&& next) {
+        std::swap(rule, next.rule);
+        std::swap(groups, next.groups);
+        categories.swap(next.categories);
+        std::swap(skipped, next.skipped);
+        std::swap(included, next.included);
+    }
+
     void Clear() {
         groups->Clear();
         categories.resize(0);
         skipped = 0;
+        included = 0;
     }
 
     // Перед Reduce создаём даже пустые интервалы. Категории появятся при подсчёте.
-    void BuildHistogram(const Sequence<T>& data) {
+    void BuildHistogram(const IEnumerable<T>& data) {
         Clear();
         try {
-            const DynamicArray<Pair> pairs = MapPeople(data);
-            for (int i = 0; i < rule.InitialCount(); ++i)
-                groups->Add(rule.GroupKey(i, categories), Value{});
+            const DynamicArray<Pair> pairs = MapItems(data);
+            for (int i = 0; i < rule->InitialCount(); ++i)
+                groups->Add(rule->GroupKey(i, categories), Value{});
             ReduceGroups(pairs);
-            skipped = data.get_length() - pairs.get_size();
+            included = pairs.get_size();
         } catch (...) {
             // Частичный результат нельзя показывать пользователю.
             Clear();
@@ -103,24 +102,47 @@ public:
     }
 
     // Результат можно читать после завершения подсчёта.
-    const Rule& Grouping() const { return rule; }
+    const Rule& Grouping() const { return *rule; }
     int GetCount() const { return groups->GetCount(); }
+    // FIXED Сводные данные доступны и после удаления входной последовательности.
     int Skipped() const { return skipped; }
-    int GetCapacity() const { return groups->GetCapacity(); }
-    int GetBucket(const Key& key) const { return groups->GetBucket(key); }
+    int Included() const { return included; }
+    int Total() const { return included + skipped; }
+    bool HasIntervals() const { return rule->HasIntervals(); }
+    std::string MeasureName() const { return rule->MeasureName(); }
+    // FIXED Словарь доступен только для чтения до перенастройки или удаления гистограммы.
+    const IDictionary<Key, Value>& GetGroups() const { return *groups; }
     const Value& GetStats(const Key& key) const { return groups->Get(key); }
     Key GetGroup(int i) const {
         if (i < 0 || i >= GetCount()) throw std::out_of_range("Нет такой группы");
-        return rule.GroupKey(i, categories);
+        return rule->GroupKey(i, categories);
+    }
+
+    // FIXED Возвращаем обе границы по значению только для построенной группы.
+    KeyInterval<Key> GetInterval(int i) const {
+        if (i < 0 || i >= GetCount()) throw std::out_of_range("Нет такой группы");
+        return rule->IntervalAt(i, categories);
+    }
+
+    // FIXED Ищем начало среди отсортированных ключей и проверяем правый край.
+    // Явный тип интервала сохраняет вызов GetStats({"A", 1}) для составного ключа.
+    template<class K> requires std::is_same_v<K, Key>
+    const Value& GetStats(const KeyInterval<K>& requested) const {
+        const auto less = rule->Comparator();
+        int left = 0, right = GetCount();
+        while (left < right) {
+            const int mid = left + (right - left) / 2;
+            if (less(GetGroup(mid), requested.first)) left = mid + 1;
+            else right = mid;
+        }
+        if (left == GetCount()) throw std::out_of_range("Нет такого интервала");
+        const auto actual = GetInterval(left);
+        if (!Equivalent(less, actual.first, requested.first) ||
+            !Equivalent(less, actual.last, requested.last) || actual.closed != requested.closed)
+            throw std::out_of_range("Нет такого интервала");
+        return groups->Get(actual.first);
     }
 };
 
-using NumericHistogram = Histogram<Participant, NumericRule>;
-using SurnameHistogram = Histogram<std::string, SurnameRule>;
-
-// Перебором вычисляем статистику одного интервала для проверки словаря.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings);
-// Получаем контрольные результаты в порядке следования интервалов.
-DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings);
-// Сверяем частоты и пропуски с независимым подсчётом.
-void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total);
+using NumericHistogram = Histogram<Participant, int, Stats>;
+using SurnameHistogram = Histogram<std::string, std::string, Frequency>;

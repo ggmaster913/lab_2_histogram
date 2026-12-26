@@ -1,5 +1,6 @@
+#include "histogram_factory.h"
+#include "verification.h"
 #include "benchmark.h"
-#include "histogram.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -111,7 +112,7 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
         std::cout << i + 1 << ". " << person.age << " лет, " << person.height << " см";
         if (explain) {
             int value = settings.ValueOf(person);
-            int number = GroupNumber(value, settings);
+            int number = settings.GroupNumber(value);
             std::cout << " | " << value << " → ";
             if (number < 0) std::cout << "вне диапазона";
             else std::cout << "группа № " << number << " → " << Label(settings.Group(number));
@@ -121,21 +122,21 @@ void ShowPeople(const People& people, const Settings& settings, bool explain) {
 }
 
 // Консоль строит объект и читает готовые частоты через публичные методы.
-void ShowHistogram(const People& people, const Settings& settings, bool useHash) {
-    NumericHistogram histogram(useHash, NumericRule{settings});
+void ShowHistogram(const People& people, const Settings& settings, DictionaryType storage) {
+    auto histogram = HistogramFactory::Numeric(storage, settings);
     histogram.BuildHistogram(people);
     Verify(histogram, ScanAll(people, settings), people.get_length());
     int skipped = histogram.Skipped();
     int maximum = 0;
-    for (int i = 0; i < settings.Size(); ++i) maximum = std::max(maximum, histogram.GetStats(histogram.GetGroup(i)).count);
+    for (int i = 0; i < histogram.GetCount(); ++i) maximum = std::max(maximum, histogram.GetStats(histogram.GetGroup(i)).count);
     // Округляем вверх, чтобы даже самая длинная полоса занимала не больше 40 символов.
     int scale = std::max(1, (maximum + 39) / 40);
-    std::cout << (settings.ByAge() ? "Возраст, лет" : "Рост, см")
+    std::cout << histogram.MeasureName()
               << " | 1 # = до " << scale << " чел.\n"
               << "Группа    Человек    Сумма   Мин.   Макс.   Среднее   Гистограмма\n";
-    for (int i = 0; i < settings.Size(); ++i) {
+    for (int i = 0; i < histogram.GetCount(); ++i) {
         const Stats& stats = histogram.GetStats(histogram.GetGroup(i));
-        std::cout << std::left << std::setw(12) << Label(settings.Group(i)) << std::right
+        std::cout << std::left << std::setw(12) << Label(histogram.GetInterval(i)) << std::right
                   << std::setw(7) << stats.count << std::setw(9) << stats.sum;
         if (stats.count == 0) {
             std::cout << "      —       —         —\n";
@@ -146,17 +147,30 @@ void ShowHistogram(const People& people, const Settings& settings, bool useHash)
                       << "   " << std::string(length, '#') << '\n';
         }
     }
-    std::cout << "Учтено: " << people.get_length() - skipped << ". Вне диапазона: " << skipped
+    std::cout << "Учтено: " << histogram.Included() << ". Вне диапазона: " << skipped
               << ". Проверка перебором пройдена.\n";
 }
 
 // Один выбор хранилища для чисел и фамилий.
-bool ReadStorage() {
-    return ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 2;
+DictionaryType ReadStorage() {
+    return ReadNumber("1 — AVL, 2 — хеш-таблица: ", 1, 2) == 2 ? DictionaryType::Hash : DictionaryType::Avl;
 }
 
 // Группируем отдельный список по фамилиям, сохраняя исходные возраст и рост.
-void ShowSurnames() {
+void ShowSurnames(bool ranges = false, bool custom = false) {
+    // FIXED Интервалы по целым строкам работают с тем же словарём, что и точные фамилии.
+    DynamicArray<std::string> bounds;
+    bool closed = true;
+    if (custom) {
+        std::cout << "Границы по возрастанию через пробел (например, Алексеев Иванов Петров Яшин): ";
+        std::string line;
+        if (!std::getline(std::cin, line)) throw EndOfInput{};
+        std::istringstream input(line);
+        std::string edge;
+        while (input >> edge) bounds.append(edge);
+        closed = ReadNumber("Включать последнюю фамилию? 1 — да, 0 — нет: ", 0, 1);
+    }
+    const auto rule = custom ? SurnameRangeRule(bounds, BySurname, closed) : AlphabetRanges();
     int count = ReadNumber("Количество фамилий (0–10000): ", 0, 10000);
     Surnames names;
     while (names.get_length() < count) {
@@ -167,14 +181,18 @@ void ShowSurnames() {
         if (first != std::string::npos)
             names.append(name.substr(first, name.find_last_not_of(" \t") - first + 1));
     }
-    SurnameHistogram histogram(ReadStorage(), SurnameRule{BySurname});
+    const auto storage = ReadStorage();
+    auto histogram = ranges ? HistogramFactory::Create(storage, rule) : HistogramFactory::Surnames(storage);
     histogram.BuildHistogram(names);
+    if (ranges) VerifyRanges(histogram, names, rule);
+    else VerifyCategories(histogram, names, BySurname);
     for (int i = 0; i < histogram.GetCount(); ++i) {
         const std::string& key = histogram.GetGroup(i);
         int n = histogram.GetStats(key).count;
-        std::cout << key << " — " << n << " " << std::string(std::min(n, 40), '#') << '\n';
+        std::cout << (histogram.HasIntervals() ? RangeLabel(histogram.GetInterval(i)) : key) << " — " << n << " " << std::string(std::min(n, 40), '#') << '\n';
     }
-    std::cout << "Разных фамилий: " << histogram.GetCount() << '\n';
+    if (histogram.HasIntervals()) std::cout << "Пропущено: " << histogram.Skipped() << '\n';
+    else std::cout << "Разных фамилий: " << histogram.GetCount() << '\n';
 }
 
 // Передаём только выбор пользователя, словарём владеет гистограмма.
@@ -195,8 +213,8 @@ void Menu() {
                      " 4. Показать список\n 5. Задать диапазон и шаг\n 6. Выбрать словарь и построить гистограмму\n"
                      " 7. Сравнить три порядка и перебор (benchmark.csv)\n 8. Сравнить на текущем списке (results.csv)\n"
                      " 9. Показать распределение по шагам\n10. Запустить серию замеров (series.csv, series.svg)\n"
-                     "11. Выбрать возраст или рост\n12. Задать свои границы групп\n13. Частоты фамилий (отдельный список)\n 0. Выход\n";
-        int choice = ReadNumber("Команда: ", 0, 13);
+                     "11. Выбрать возраст или рост\n12. Задать свои границы групп\n13. Частоты фамилий (отдельный список)\n14. Фамилии по диапазонам А–Г, Д–Й, К–Я\n15. Свои интервалы полных фамилий (с учётом регистра)\n 0. Выход\n";
+        int choice = ReadNumber("Команда: ", 0, 15);
         try {
             switch (choice) {
                 case 0: return;
@@ -205,7 +223,7 @@ void Menu() {
                     people = People(demo, 7);
                     settings = {18, 28, 3};
                     ShowPeople(people, settings, false);
-                    ShowHistogram(people, settings, false);
+                    ShowHistogram(people, settings, DictionaryType::Avl);
                     break;
                 }
                 case 2: people = Manual(); break;
@@ -222,8 +240,12 @@ void Menu() {
                         ? Settings{18, 28, 3} : Settings{140, 210, 10, false};
                     break;
                 case 13: ShowSurnames(); break;
+                case 14: ShowSurnames(true); break;
+                case 15: ShowSurnames(true, true); break;
                 case 12: settings = ReadCustomSettings(settings.ByAge()); break;
             }
+        } catch (const std::invalid_argument& error) {
+            std::cerr << error.what() << '\n';
         } catch (const std::ios_base::failure& error) {
             std::cerr << "Проверьте путь и права на запись отчёта. " << error.what() << '\n';
         }

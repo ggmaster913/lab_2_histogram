@@ -1,3 +1,5 @@
+#include "histogram_factory.h"
+#include "verification.h"
 #include "benchmark.h"
 #include "chart.h"
 
@@ -75,7 +77,7 @@ struct Experiment {
         Clock::time_point start = Clock::now();
         if (histogram) {
             for (int i = 0; i < queries.get_size(); ++i)
-                actual[i] = histogram->GetStats(settings.First(queries[i])).count;
+                actual[i] = histogram->GetStats(histogram->GetGroup(queries[i])).count;
         } else {
             for (int i = 0; i < queries.get_size(); ++i)
                 actual[i] = CountInGroup(people, settings.Group(queries[i]), settings).count;
@@ -86,9 +88,9 @@ struct Experiment {
     }
 
     // Измеряем построение объекта, проверяем статистику вне таймера.
-    Timing Measure(bool useHash) const {
+    Timing Measure(DictionaryType storage) const {
         Clock::time_point start = Clock::now();
-        NumericHistogram histogram(useHash, NumericRule{settings});
+        auto histogram = HistogramFactory::Numeric(storage, settings);
         histogram.BuildHistogram(people);
         double build = Elapsed(start);
         Verify(histogram, expected, people.get_length());
@@ -138,12 +140,12 @@ void WriteRun(std::ostream& csv, const Experiment& exp, int run, const std::stri
         << ',' << exp.queries.get_size() << ',' << t.buildUs << ',' << t.lookupUs << '\n';
 }
 
-// Передаём способ хранения, а результат добавляем в общую выборку.
+// FIXED Подпись в CSV определяется тем же типом словаря, что и замер.
 void MeasureRun(const Experiment& exp, int run, std::ostream* rawCsv,
-                bool useHash, const std::string& name, Measurements& result) {
-    Timing t = exp.Measure(useHash);
+                DictionaryType storage, Measurements& result) {
+    Timing t = exp.Measure(storage);
     result.Add(t);
-    if (rawCsv) WriteRun(*rawCsv, exp, run, name, t);
+    if (rawCsv) WriteRun(*rawCsv, exp, run, storage == DictionaryType::Avl ? "AVL" : "Hash", t);
 }
 
 // Число групп для отчёта берём из настроек.
@@ -151,11 +153,11 @@ Sample Compare(const Experiment& exp, int repeats, std::ostream* rawCsv) {
     Measurements avl, hash;
     for (int run = 1; run <= repeats; ++run) {
         if (run % 2 == 1) {
-            MeasureRun(exp, run, rawCsv, false, "AVL", avl);
-            MeasureRun(exp, run, rawCsv, true, "Hash", hash);
+            MeasureRun(exp, run, rawCsv, DictionaryType::Avl, avl);
+            MeasureRun(exp, run, rawCsv, DictionaryType::Hash, hash);
         } else {
-            MeasureRun(exp, run, rawCsv, true, "Hash", hash);
-            MeasureRun(exp, run, rawCsv, false, "AVL", avl);
+            MeasureRun(exp, run, rawCsv, DictionaryType::Hash, hash);
+            MeasureRun(exp, run, rawCsv, DictionaryType::Avl, avl);
         }
     }
     Sample result{exp.people.get_length(), avl.Summary(), hash.Summary()};

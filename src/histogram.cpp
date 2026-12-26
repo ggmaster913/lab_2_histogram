@@ -1,40 +1,12 @@
-#include "histogram.h"
+#include "histogram_rules.h"
 
 #include <algorithm>
-#include <locale>
-#include <random>
+#include <string_view>
 #include <stdexcept>
 
 // У числовой группы ключом служит её начало. Код положителен даже для нуля.
 std::size_t IntervalHash(const int& first) {
     return static_cast<std::size_t>(first) + 1;
-}
-
-// Извлекаем один показатель из записи.
-static int Age(const Participant& person) { return person.age; }
-static int Height(const Participant& person) { return person.height; }
-
-// Меню и отчёт используют это для подписи оси.
-bool Settings::ByAge() const { return measure == Age; }
-
-// Задаём допустимый диапазон ввода в годах или сантиметрах.
-Interval Limits(bool byAge) {
-    return byAge ? Interval{0, 120} : Interval{1, 300};
-}
-
-// Генерируем возраст в заданных пределах и рост от 140 до 210 см включительно.
-People Generate(int count, int minAge, int maxAge, unsigned seed) {
-    if (count < 0 || minAge < 0 || maxAge > 120 || minAge > maxAge) {
-        throw std::invalid_argument("Некорректные параметры генерации");
-    }
-    std::mt19937 random(seed);
-    std::uniform_int_distribution<int> age(minAge, maxAge);
-    std::uniform_int_distribution<int> height(140, 210);
-    People people;
-    for (int i = 0; i < count; ++i) {
-        people.append({age(random), height(random)});
-    }
-    return people;
 }
 
 // Складываем количества и суммы, выбираем меньший минимум и больший максимум.
@@ -57,72 +29,10 @@ double Stats::Average() const {
     return static_cast<double>(sum) / count;
 }
 
-// Формируем начала групп один раз по заданному шагу.
-Settings::Settings(int first, int last, int step, bool age)
-    : uniform(true), measure(age ? Age : Height) {
-    Interval limits = Limits(age);
-    if (first < limits.first || first > last || last > limits.last)
-        throw std::invalid_argument("Некорректный диапазон");
-    if (step < 1 || step > limits.last - limits.first + 1)
-        throw std::invalid_argument("Некорректная ширина группы");
-    bounds.reserve((last - first) / step + 2);
-    for (int start = first; start <= last; start += step) bounds.append(start);
-    bounds.append(last);
-}
-
-// Проверяем, что есть хотя бы две границы, они допустимы и строго возрастают.
-static void CheckBoundaries(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
-    Interval limits = Limits(byAge);
-    if (bounds.get_size() < 2 || bounds[0] < limits.first ||
-        bounds[bounds.get_size() - 1] > limits.last + (includeLast ? 0 : 1)) {
-        throw std::invalid_argument("Проверьте число границ и пределы показателя");
-    }
-    for (int i = 1; i < bounds.get_size(); ++i) {
-        if (bounds[i] <= bounds[i - 1]) {
-            throw std::invalid_argument("Границы должны строго возрастать");
-        }
-    }
-}
-
-// Сохраняем включённый конец диапазона.
-Settings::Settings(const DynamicArray<int>& boundaries, bool includeLast, bool age)
-    : bounds(boundaries), uniform(false), measure(age ? Age : Height) {
-    CheckBoundaries(bounds, includeLast, age);
-    if (!includeLast) --bounds[Size()];
-}
-
-// Передаём проверку границ конструктору Settings.
-Settings CustomSettings(const DynamicArray<int>& bounds, bool includeLast, bool byAge) {
-    return Settings(bounds, includeLast, byAge);
-}
-
-// Вычисляем конец отрезка по следующему началу или концу диапазона.
-Interval Settings::Group(int i) const {
-    if (i < 0 || i >= Size()) throw std::out_of_range("Нет такой группы");
-    return {First(i), i + 1 == Size() ? Last() : First(i + 1) - 1};
-}
-
-// Собираем полные интервалы только по явному запросу.
-DynamicArray<Interval> MakeGroups(const Settings& settings) {
-    DynamicArray<Interval> result;
-    for (int i = 0; i < settings.Size(); ++i) result.append(settings.Group(i));
-    return result;
-}
-
-// Ищем по началам групп, сохранив вызов GroupNumber(value, settings).
-int GroupNumber(int value, const Settings& settings) {
-    if (value < settings.First(0) || value > settings.Last()) return -1;
-    if (settings.IsUniform()) return (value - settings.First(0)) / settings.Step();
-    // Последнее число задаёт конец диапазона и в поиске по началам не участвует.
-    const int* begin = settings.bounds.begin();
-    const int* right = std::upper_bound(begin, begin + settings.Size(), value);
-    return static_cast<int>(right - begin) - 1;
-}
-
 // Одно наблюдение даёт частоту 1, сумму, минимум и максимум.
 bool NumericRule::Map(const Participant& person, Observation<int, Stats>& pair) const {
     int value = settings.ValueOf(person);
-    int number = GroupNumber(value, settings);
+    int number = settings.GroupNumber(value);
     if (number < 0) return false;
     pair = {settings.First(number), {1, value, value, value}};
     return true;
@@ -133,54 +43,50 @@ std::string BySurname(const std::string& name) {
     return name;
 }
 
-// В русской локали буква Ё идёт после Е. На системах без неё доступна обычная сортировка.
-static std::locale SurnameOrder() {
-    try {
-        return std::locale("ru_RU.UTF-8");
-    } catch (const std::runtime_error&) {
-        return std::locale::classic();
-    }
+// FIXED Русские буквы в UTF-8 занимают два байта. Сравниваем по алфавиту без системной локали.
+static constexpr std::string_view upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+static constexpr std::string_view lower = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+
+static std::size_t LetterPosition(std::string_view text) {
+    if (text.size() < 2) return std::string_view::npos;
+    const auto first = text.substr(0, 2);
+    auto pos = upper.find(first);
+    if (pos == std::string_view::npos) pos = lower.find(first);
+    return pos % 2 == 0 ? pos : std::string_view::npos;
 }
 
-// Порядок вывода не зависит от того, в каком словаре считали частоты.
-void SortKeys(DynamicArray<std::string>& names) {
-    std::sort(names.begin(), names.end(), SurnameOrder());
+static int NextWeight(std::string_view& text) {
+    auto pos = LetterPosition(text);
+    if (pos != std::string_view::npos) {
+        text.remove_prefix(2);
+        return 256 + static_cast<int>(pos / 2);
+    }
+    const auto byte = static_cast<unsigned char>(text.front());
+    text.remove_prefix(1);
+    return byte;
 }
 
-// Проверка независима от GroupNumber и Merge. Для каждого интервала читаем весь список.
-Stats CountInGroup(const Sequence<Participant>& people, Interval group, const Settings& settings) {
-    Stats result;
-    for (int i = 0; i < people.get_length(); ++i) {
-        int value = settings.ValueOf(people.get(i));
-        if (value < group.first || value > group.last) continue;
-        if (result.count == 0 || value < result.minimum) result.minimum = value;
-        if (result.count == 0 || value > result.maximum) result.maximum = value;
-        ++result.count;
-        result.sum += value;
+bool SurnameLess::operator()(const std::string& a, const std::string& b) const {
+    std::string_view left(a), right(b);
+    while (!left.empty() && !right.empty()) {
+        const int x = NextWeight(left), y = NextWeight(right);
+        if (x != y) return x < y;
     }
-    return result;
+    if (left.empty() != right.empty()) return left.empty();
+    // Разные регистры остаются разными точными ключами, как и для std::hash.
+    return a < b;
 }
 
-// Восстанавливаем один отрезок для каждого прохода по списку.
-DynamicArray<Stats> ScanAll(const Sequence<Participant>& people, const Settings& settings) {
-    DynamicArray<Stats> result;
-    for (int i = 0; i < settings.Size(); ++i) {
-        result.append(CountInGroup(people, settings.Group(i), settings));
-    }
-    return result;
+std::string FirstLetter(const std::string& name) {
+    const auto pos = LetterPosition(name);
+    if (pos == std::string_view::npos) return {};
+    return std::string(upper.substr(pos, 2));
 }
 
-// Контрольный подсчёт остаётся независимым от способа хранения.
-void Verify(const NumericHistogram& histogram, const DynamicArray<Stats>& expected, int total) {
-    const Settings& settings = histogram.Grouping().settings;
-    if (settings.Size() != expected.get_size() || histogram.GetCount() != settings.Size())
-        throw std::logic_error("Число групп не совпало");
-    int included = 0;
-    for (int i = 0; i < settings.Size(); ++i) {
-        if (histogram.GetStats(settings.First(i)) != expected[i])
-            throw std::logic_error("Статистика не совпала с перебором");
-        included += expected[i].count;
-    }
-    if (included + histogram.Skipped() != total)
-        throw std::logic_error("Число пропусков не совпало");
+SurnameRangeRule AlphabetRanges() {
+    return SurnameRangeRule({"А", "Д", "К", "Я"}, FirstLetter);
+}
+
+std::string RangeLabel(const KeyInterval<std::string>& group) {
+    return "[" + group.first + ", " + group.last + (group.closed ? "]" : ")");
 }

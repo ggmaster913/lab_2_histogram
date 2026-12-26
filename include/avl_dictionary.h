@@ -3,26 +3,31 @@
 #include "dictionary.h"
 #include "tree/BinarySearchTree.h"
 
+#include <functional>
 #include <limits>
 #include <stdexcept>
 
 // Адаптер позволяет работать с деревом из ЛР 1 через общий интерфейс словаря.
-template<class Key, class Value>
+template<class Key, class Value, class Compare = std::less<Key>>
 class AvlDictionary : public IDictionary<Key, Value> {
     struct Entry {
         Key key;
         // Поле mutable позволяет обновлять статистику, сохраняя ключ на месте.
         mutable Value value{};
-
-        // Порядок узлов зависит только от ключей, поэтому изменение статистики безопасно.
-        bool operator<(const Entry& other) const {
-            return key < other.key;
-        }
     };
 
-    AVLTree<Entry> tree;
+    // FIXED Сравниваем только ключи в том же порядке, что и границы.
+    struct EntryLess {
+        Compare less;
+        bool operator()(const Entry& a, const Entry& b) const {
+            return less(a.key, b.key);
+        }
+    };
+    AVLTree<Entry, EntryLess> tree;
 
 public:
+    explicit AvlDictionary(Compare less = {}) : tree(EntryLess{less}) {}
+
     // Каждый узел дерева хранит одну пару «ключ — значение».
     int GetCount() const override {
         return tree.get_count();

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "histogram.h"
+#include "settings.h"
 #include "chart.h"
 
 #include <string>

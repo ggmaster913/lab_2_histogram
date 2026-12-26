@@ -13,8 +13,6 @@ public:
     virtual int GetCount() const = 0;
     // Для таблицы возвращаем число бакетов, для дерева — предел счётчика узлов.
     virtual int GetCapacity() const = 0;
-    // Номер бакета начинается с нуля. У дерева бакетов нет.
-    virtual int GetBucket(const Key&) const { return -1; }
 
     // Создаём запись. Повторно добавить тот же ключ нельзя.
     virtual void Add(const Key& key, const Value& value) = 0;

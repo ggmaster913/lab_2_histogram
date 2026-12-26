@@ -5,25 +5,20 @@
 #include "dictionary.h"
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 
 // В каждом бакете храним цепочку пар «ключ — значение».
-template<class Key, class Value>
+template<class Key, class Value, class Equal = std::equal_to<Key>>
 class HashDictionary : public IDictionary<Key, Value> {
     struct Entry {
         Key key;
         Value value;
     };
 
-    // RemoveFirst вызывает эту проверку для каждой записи в выбранном бакете.
-    struct MatchesKey {
-        const Key& key;
-
-        bool operator()(const Entry& entry) const {
-            return entry.key == key;
-        }
-    };
+    // FIXED Поиск, проверка повтора и удаление используют одно отношение равенства.
+    Equal equal;
 
     using Bucket = LinkedList<Entry>;
     int startCapacity;
@@ -53,9 +48,12 @@ class HashDictionary : public IDictionary<Key, Value> {
     }
 
 public:
+    // FIXED Размер по умолчанию задаёт сама таблица.
+    static constexpr int DefaultCapacity = 8;
+
     // Запоминаем начальное число бакетов, чтобы при сжатии не уйти ниже него.
-    explicit HashDictionary(HashFunction function, int initialCapacity = 8)
-        : startCapacity(initialCapacity), buckets(initialCapacity), hash(function) {
+    explicit HashDictionary(HashFunction function, int initialCapacity = DefaultCapacity, Equal same = {})
+        : equal(same), startCapacity(initialCapacity), buckets(initialCapacity), hash(function) {
         if (!hash) throw std::invalid_argument("Нужна хеш-функция");
         if (initialCapacity < 1) {
             throw std::invalid_argument("Нужно хотя бы одно место в хеш-таблице");
@@ -72,8 +70,8 @@ public:
         return buckets.get_size();
     }
 
-    // Отдаём интерфейсу тот же индекс, который используется при поиске.
-    int GetBucket(const Key& key) const override {
+    // FIXED Номер бакета доступен только у хеш-таблицы для проверки коллизий.
+    int GetBucket(const Key& key) const {
         return BucketIndex(key, GetCapacity());
     }
 
@@ -82,7 +80,7 @@ public:
     Value* TryGet(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         for (Entry& entry : buckets[index]) {
-            if (entry.key == key) {
+            if (equal(entry.key, key)) {
                 return &entry.value;
             }
         }
@@ -93,7 +91,7 @@ public:
     const Value* TryGet(const Key& key) const override {
         int index = BucketIndex(key, GetCapacity());
         for (const Entry& entry : buckets[index]) {
-            if (entry.key == key) {
+            if (equal(entry.key, key)) {
                 return &entry.value;
             }
         }
@@ -125,8 +123,9 @@ public:
     void Remove(const Key& key) override {
         int index = BucketIndex(key, GetCapacity());
         Bucket& bucket = buckets[index];
-        MatchesKey matches{key};
-        bool removed = bucket.RemoveFirst(matches);
+        bool removed = bucket.RemoveFirst([&](const Entry& entry) {
+            return equal(entry.key, key);
+        });
         if (!removed) throw std::out_of_range("Ключ не найден");
         --count;
         if (GetCapacity() > startCapacity && count <= GetCapacity() / 4) {
